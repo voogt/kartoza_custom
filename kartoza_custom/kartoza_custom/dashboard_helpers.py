@@ -306,13 +306,72 @@ def get_timesheet_data(start_date, end_date):
 
 def get_salary_slips(start_date, end_date):
     return frappe.db.sql("""
-        SELECT 
+        SELECT
             department,
             SUM(gross_pay) AS total_salary
-        FROM `tabSalary Slip` tss 
+        FROM `tabSalary Slip` tss
         WHERE posting_date BETWEEN %s AND %s
         GROUP BY department
     """, (start_date, end_date), as_dict=True)
+
+# Employees who are permanent staff but are not paid through payroll; instead
+# they invoice Kartoza via Purchase Invoice against a supplier record set up
+# in their name (some invoice in more than one currency, hence multiple
+# suppliers per employee).
+CONTRACTOR_EMPLOYEE_SUPPLIERS = {
+    "HR-EMP-00042": ["Tharanath Prabhu USD", "Tharanath Prabhu ZAR"],  # Tharanath Ganesh Prabhu, Devops- K
+}
+
+def get_contractor_cost(department, start_date, end_date):
+    """Total Purchase Invoice cost for contractor-paid employees in a department.
+
+    Some employees in ``department`` are permanent staff who receive no
+    Salary Slip; they're paid via Purchase Invoice against a supplier set up
+    in their name instead (see CONTRACTOR_EMPLOYEE_SUPPLIERS). This sums the
+    submitted Purchase Invoice cost for the period, for employees who have no
+    submitted Salary Slip in that same period.
+
+    :param department: Department name to scope the check to.
+    :type department: str
+
+    :param start_date: Period start date.
+    :type start_date: str
+
+    :param end_date: Period end date.
+    :type end_date: str
+
+    :returns: Total Purchase Invoice cost (company currency) for the period.
+    :rtype: float
+    """
+    total = 0
+    for employee, suppliers in CONTRACTOR_EMPLOYEE_SUPPLIERS.items():
+        employee_department = frappe.db.get_value("Employee", employee, "department")
+        if employee_department != department:
+            continue
+
+        has_salary_slip = frappe.db.exists("Salary Slip", {
+            "employee": employee,
+            "posting_date": ["between", [start_date, end_date]],
+            "docstatus": 1
+        })
+        if has_salary_slip:
+            continue
+
+        invoice_total = frappe.db.sql("""
+            SELECT COALESCE(SUM(base_grand_total), 0)
+            FROM `tabPurchase Invoice`
+            WHERE supplier IN %(suppliers)s
+                AND docstatus = 1
+                AND posting_date BETWEEN %(start_date)s AND %(end_date)s
+        """, {
+            "suppliers": suppliers,
+            "start_date": start_date,
+            "end_date": end_date
+        })[0][0]
+
+        total += invoice_total or 0
+
+    return total
 
 def get_billing_data(timesheet_names):
     if not timesheet_names:

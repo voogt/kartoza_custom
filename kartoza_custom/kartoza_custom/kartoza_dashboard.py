@@ -10,7 +10,7 @@ from frappe.core.doctype.communication.email import make
 from datetime import datetime, timedelta
 import calendar
 import requests
-from .dashboard_helpers import get_rates, get_month_ranges, get_year_ranges, get_month_label, getBacklogSalesOrders, get_billing_data, get_departments, compute_department_summary_all, get_salary_slips, get_timesheet_data, compute_department_summary, get_all_data, get_profit, get_deferred_revenue_sales_orders as _get_deferred_revenue_sales_orders
+from .dashboard_helpers import get_rates, get_month_ranges, get_year_ranges, get_month_label, getBacklogSalesOrders, get_billing_data, get_departments, compute_department_summary_all, get_salary_slips, get_timesheet_data, compute_department_summary, get_all_data, get_profit, get_contractor_cost, get_deferred_revenue_sales_orders as _get_deferred_revenue_sales_orders
 from erpnext.accounts.report.profit_and_loss_statement.profit_and_loss_statement import ( 
     get_data,
     get_period_list
@@ -119,9 +119,10 @@ def get_staff_count(start_date, end_date):
 
 
 @frappe.whitelist(allow_guest=True)
-def get_billable_hours(start_date, end_date, include_all_staff=0):
+def get_billable_hours(start_date, end_date, include_all_staff=0, include_unbillable=0):
     # HTTP args arrive as strings (e.g. "1"/"0"), so coerce before using as a flag.
     include_all_staff = int(include_all_staff or 0)
+    include_unbillable = int(include_unbillable or 0)
     utilization_condition = "" if include_all_staff else " AND wd.custom_utilization = '1'"
     ranges = get_month_ranges(start_date, end_date)
     chart_data = []
@@ -383,8 +384,14 @@ def get_billable_hours(start_date, end_date, include_all_staff=0):
             invoicable_all_staff += util_result.get("billable_hours", 0)
             uninvoicable_all_staff += util_result.get("non_billing_hours", 0)
 
+        # When unbillable hours are included in the view, fold them into the
+        # numerator so the percentage reflects all hours worked, not just billable ones.
+        comparison_hours = invoicable_all_staff
+        if include_unbillable:
+            comparison_hours += uninvoicable_all_staff
+
         capacity_comparison_percent = (
-            (invoicable_all_staff / total_capacity_hours) * 100 if total_capacity_hours else 0
+            (comparison_hours / total_capacity_hours) * 100 if total_capacity_hours else 0
         )
 
         total_invoicable_all_staff += invoicable_all_staff
@@ -403,7 +410,8 @@ def get_billable_hours(start_date, end_date, include_all_staff=0):
             "investment": f"{investment:.0f}",
             "capacity_hours": f"{total_capacity_hours:.0f}",
             "holiday_hours": f"{holiday_hours:.0f}",
-            "capacity_comparison_percent": f"{capacity_comparison_percent:.0f}"
+            "capacity_comparison_percent": f"{capacity_comparison_percent:.0f}",
+            "unbillable": f"{uninvoicable_all_staff:.0f}"
         })
 
     # Transform chart_data for stacked chart
@@ -416,6 +424,7 @@ def get_billable_hours(start_date, end_date, include_all_staff=0):
     capacity_comparison_percent_values = [row["capacity_comparison_percent"] for row in chart_data]
     capacity_hours = [row["capacity_hours"] for row in chart_data]
     holiday_hours = [row["holiday_hours"] for row in chart_data]
+    unbillable_values = [row["unbillable"] for row in chart_data]
 
     data = {
         "element_id": "billable_hours",
@@ -429,12 +438,13 @@ def get_billable_hours(start_date, end_date, include_all_staff=0):
         <div style='font-size: 14px;text-align: left'>
             <b>Displays billable hours by project type per month:</b><br><br>
             <ul style='margin-left: 1em;'>
-                <li><b>No Project Linked:</b> Billable hours not linked to any project.</li>
-                <li><b>External/Internal/Investment:</b> Billable hours for each project type.</li>
-                <li><b>Capacity Comparison Percent %:</b> (Total billable hours / total capacity hours) × 100.</li>
+                <li><b>No Project Linked (Billable):</b> Billable hours not linked to any project.</li>
+                <li><b>External/Internal/Investment (Billable):</b> Billable hours for each project type.</li>
+                <li><b>Unbillable Hours:</b> Hours logged as not billable. Shown only when the "Include unbillable hours" toggle is on.</li>
+                <li><b>Capacity Comparison Percent %:</b> (Total billable hours / total capacity hours) × 100. Includes unbillable hours in the numerator when "Include unbillable hours" is toggled on.</li>
                 <li><b>Capacity Utilisation Staff Hours:</b> Available hours after excluding holidays</li>
                 <li><b>Holiday Hours:</b> Hours taken as holidays.</li>
-                <li>Only staff with <b>custom_utilization=1</b> are included.</li>
+                <li>Only staff with <b>custom_utilization=1</b> are included, unless "Include all staff" is toggled on.</li>
             </ul>
             <span style='color: #888;'>Totals are summed across the selected period.</span>
         </div>
@@ -455,25 +465,25 @@ def get_billable_hours(start_date, end_date, include_all_staff=0):
         "datasets": [
             {
                 "type": "bar",
-                "name": "No Project Linked",
+                "name": "No Project Linked (Billable)",
                 "unit": "hours",
                 "values": no_project_linked_values
             },
             {
                 "type": "bar",
-                "name": "External",
+                "name": "External (Billable)",
                 "unit": "hours",
                 "values": external_values
             },
             {
                 "type": "bar",
-                "name": "Internal",
+                "name": "Internal (Billable)",
                 "unit": "hours",
                 "values": internal_values
             },
             {
                 "type": "bar",
-                "name": "Investment",
+                "name": "Investment (Billable)",
                 "unit": "hours",
                 "values": investment_values
             },
@@ -497,6 +507,14 @@ def get_billable_hours(start_date, end_date, include_all_staff=0):
             }
         ]
     }
+
+    if include_unbillable:
+        data["datasets"].append({
+            "type": "bar",
+            "name": "Unbillable Hours",
+            "unit": "hours",
+            "values": unbillable_values
+        })
 
     return data
 
@@ -1056,6 +1074,16 @@ def get_company_salary_pty(start_date, end_date):
         filtered_timesheets = [ts for ts in timesheets if hasattr(ts, 'department')]
         final_dict = compute_department_summary(filtered_timesheets, billing_data, salary_data, all_departments)
 
+        # Devops- K has a permanent employee who is paid as a contractor via
+        # Purchase Invoice instead of through payroll, so their cost doesn't
+        # show up in the Salary Slip data above. Report it as its own row.
+        contractor_cost = get_contractor_cost('Devops- K', start, end)
+        if contractor_cost:
+            final_dict.append({
+                "department": "Contractor",
+                "total_salary": contractor_cost
+            })
+
         sql_check_management = f"""
             SELECT * 
             FROM `tabSalary Slip` 
@@ -1108,6 +1136,7 @@ def get_company_salary_pty(start_date, end_date):
             <ul style='margin-left: 1em;'>
                 <li><b>Total Salary:</b> Sum of gross pay on salary slips.</li>
                 <li>If no salary slip for 'Management - K', adds a fixed amount.</li>
+                <li><b>Contractor:</b> Cost of Devops- K employees who are paid via Purchase Invoice instead of payroll (only counted for months with no salary slip).</li>
             </ul>
             <span style='color: #888;'>Totals are summed for the period.</span>
         </div>
@@ -1128,6 +1157,16 @@ def get_company_salary_pty(start_date, end_date):
     return data
 
 
+# Fixed monthly salary figures for Kartoza Unipessoal Lda (no live salary
+# data exists for this entity). Staff got a 7% increase effective July 2026.
+LDA_BASE_SALARIES = {
+    "Management - KE": 240000,
+    "Admin - KE": 20000,
+}
+LDA_SALARY_INCREASE_DATE = "2026-07-01"
+LDA_SALARY_INCREASE_RATE = 1.07
+
+
 @frappe.whitelist(allow_guest=True)
 def get_company_salary_lda(start_date, end_date):
     ranges = get_month_ranges(start_date, end_date)
@@ -1136,16 +1175,15 @@ def get_company_salary_lda(start_date, end_date):
     total_salary = 0
 
     for start, end in ranges:
-
+        multiplier = (
+            LDA_SALARY_INCREASE_RATE if start >= LDA_SALARY_INCREASE_DATE else 1
+        )
         final_dict = [
             {
-                "department": "Management - KE",
-                "total_salary": 240000 
-            },
-            {
-                "department": "Admin - KE",
-                "total_salary": 20000
+                "department": department,
+                "total_salary": base_salary * multiplier
             }
+            for department, base_salary in LDA_BASE_SALARIES.items()
         ]
 
         month_label = get_month_label(start)
@@ -1184,6 +1222,7 @@ def get_company_salary_lda(start_date, end_date):
             <b>Shows total salary costs per department for Kartoza Unipessoal Lda per month (Currency ZAR):</b><br><br>
             <ul style='margin-left: 1em;'>
                 <li><b>Total Salary:</b> Uses fixed values for each department per month.</li>
+                <li>7% increase applied from July 2026 onwards.</li>
             </ul>
             <span style='color: #888;'>Totals are summed for the period.</span>
         </div>

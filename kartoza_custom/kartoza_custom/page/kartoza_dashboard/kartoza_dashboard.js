@@ -548,36 +548,57 @@ function generateRandomId(prefix = 'id') {
     return `${prefix}-${randomStr}`;
 }
 
-// Add an "Include all staff" checkbox under the Billable Hours chart title,
-// and refresh that chart (and its total cards) in place when it's toggled.
+// Add "Include all staff" and "Include unbillable hours" checkboxes under the
+// Billable Hours chart title, and refresh that chart (and its total cards) in
+// place when either is toggled.
 function setupBillableHoursStaffToggle(chartRefs) {
     if (!chartRefs) return;
     const container = document.getElementById(chartRefs.containerId);
     const titleEl = container && container.querySelector('h3');
     if (!titleEl) return;
 
-    const toggleWrapper = document.createElement('label');
-    toggleWrapper.style.cssText = 'display:block; text-align:center; font-size:13px; font-weight:normal; margin-top:6px; cursor:pointer;';
-    toggleWrapper.innerHTML = `<input type="checkbox" id="${chartRefs.chartId}-include-all-staff" style="margin-right:4px;" /> Include all staff (ignore utilization flag) <span id="${chartRefs.chartId}-include-all-staff-spinner" class="spinner-border spinner-border-sm" role="status" aria-hidden="true" style="display:none; margin-left:4px; vertical-align:middle;"></span>`;
+    const toggleWrapper = document.createElement('div');
+    toggleWrapper.style.cssText = 'display:flex; justify-content:center; align-items:center; gap:16px; flex-wrap:wrap; font-size:13px; font-weight:normal; margin-top:6px;';
+    toggleWrapper.innerHTML = `
+        <label style="cursor:pointer; margin:0;">
+            <input type="checkbox" id="${chartRefs.chartId}-include-all-staff" style="margin-right:4px;" /> Include all staff (ignore utilization flag)
+        </label>
+        <label style="cursor:pointer; margin:0;">
+            <input type="checkbox" id="${chartRefs.chartId}-include-unbillable" style="margin-right:4px;" /> Include unbillable hours
+        </label>
+        <span id="${chartRefs.chartId}-include-all-staff-spinner" class="spinner-border spinner-border-sm" role="status" aria-hidden="true" style="display:none; vertical-align:middle;"></span>
+    `;
     titleEl.insertAdjacentElement('afterend', toggleWrapper);
 
-    toggleWrapper.querySelector('input').addEventListener('change', function() {
-        refreshBillableHoursChart(chartRefs, this.checked);
-    });
+    const includeAllStaffCheckbox = toggleWrapper.querySelector(`#${chartRefs.chartId}-include-all-staff`);
+    const includeUnbillableCheckbox = toggleWrapper.querySelector(`#${chartRefs.chartId}-include-unbillable`);
+
+    function onToggleChange() {
+        refreshBillableHoursChart(chartRefs, includeAllStaffCheckbox.checked, includeUnbillableCheckbox.checked);
+    }
+    includeAllStaffCheckbox.addEventListener('change', onToggleChange);
+    includeUnbillableCheckbox.addEventListener('change', onToggleChange);
 }
 
-function refreshBillableHoursChart(chartRefs, includeAllStaff) {
+function refreshBillableHoursChart(chartRefs, includeAllStaff, includeUnbillable) {
     const start_date = document.getElementById("start_date").value;
     const end_date = document.getElementById("end_date").value;
 
-    const checkbox = document.getElementById(`${chartRefs.chartId}-include-all-staff`);
+    const includeAllStaffCheckbox = document.getElementById(`${chartRefs.chartId}-include-all-staff`);
+    const includeUnbillableCheckbox = document.getElementById(`${chartRefs.chartId}-include-unbillable`);
     const spinner = document.getElementById(`${chartRefs.chartId}-include-all-staff-spinner`);
-    if (checkbox) checkbox.disabled = true;
+    if (includeAllStaffCheckbox) includeAllStaffCheckbox.disabled = true;
+    if (includeUnbillableCheckbox) includeUnbillableCheckbox.disabled = true;
     if (spinner) spinner.style.display = 'inline-block';
 
     frappe.call({
         method: 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_billable_hours',
-        args: { start_date, end_date, include_all_staff: includeAllStaff ? 1 : 0 },
+        args: {
+            start_date,
+            end_date,
+            include_all_staff: includeAllStaff ? 1 : 0,
+            include_unbillable: includeUnbillable ? 1 : 0
+        },
         type: 'GET',
         callback: function(r) {
             if (!r.message) {
@@ -592,7 +613,8 @@ function refreshBillableHoursChart(chartRefs, includeAllStaff) {
             frappe.msgprint("Error occurred while fetching billable hours data.");
         },
         always: function() {
-            if (checkbox) checkbox.disabled = false;
+            if (includeAllStaffCheckbox) includeAllStaffCheckbox.disabled = false;
+            if (includeUnbillableCheckbox) includeUnbillableCheckbox.disabled = false;
             if (spinner) spinner.style.display = 'none';
         }
     });
