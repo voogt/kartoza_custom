@@ -570,7 +570,7 @@ function renderChartTable(labels, datasets, showTotal, element_id, title) {
 	if (showTotal) {
 		let hasNonPercent = datasets.some(set => !set.name.includes('%'));
 		if (hasNonPercent) {
-			tableHTML += `<tr style="font-weight:bold;background:#f7f7f7;"><td>Total</td>`;
+			tableHTML += `<tr style="font-weight:bold;background:var(--subtle-fg);"><td>Total</td>`;
 			datasets.forEach(set => {
 				if (!set.name.includes('%')) {
 					// Sum all values for this dataset
@@ -654,11 +654,11 @@ function submitComment(element_id) {
                     var comments = r.message["comments"];
                     var comment_html = ""
 
-                    comment_html += `<div style="border:1px solid #ccc; border-radius:6px; padding:10px; margin-top:8px;">
-                        <div style="font-size:12px; color:#555; margin-bottom:6px;">
+                    comment_html += `<div style="border:1px solid var(--border-color); border-radius:6px; padding:10px; margin-top:8px;">
+                        <div style="font-size:12px; color:var(--text-muted); margin-bottom:6px;">
                             <strong>${r.message.commented_by}</strong>
                         </div>
-                        <div style="font-size:14px; color:#222;">${r.message.comment}</div>
+                        <div style="font-size:14px; color:var(--text-color);">${r.message.comment}</div>
                     </div>`;
 
                     const commentsContainer = document.getElementById(`${element_id}-comments-list`);

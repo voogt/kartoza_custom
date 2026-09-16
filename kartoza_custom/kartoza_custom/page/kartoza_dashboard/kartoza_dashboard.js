@@ -361,11 +361,11 @@ const addCards = (data) => {
         data.forEach(card => {
             const cardElement = document.createElement('div');
             cardElement.className = 'card col-md-2';
-            cardElement.style.margin = "10px"
+            cardElement.style.cssText = 'margin:10px;background:var(--card-bg);color:var(--text-color);border:1px solid var(--border-color);';
             cardElement.dataset.cardTitle = card.title;
             cardElement.innerHTML = `
-                <div class="card-header" style="height:80px">${card.title}</div>
-                <div class="card-body">${formatWithUnit(card.value, card.unit)}</div>
+                <div class="card-header" style="height:80px;background:var(--subtle-fg);color:var(--text-color);border-bottom:1px solid var(--border-color);">${card.title}</div>
+                <div class="card-body" style="background:var(--card-bg);color:var(--text-color);">${formatWithUnit(card.value, card.unit)}</div>
             `;
             parentElement.appendChild(cardElement);
         });
@@ -512,9 +512,9 @@ function drawChart(labels, datasets, title, element_id, barmode, isReverse, help
     let infoIconHTML = '';
     if (helpText) {
         const popoverId = `${containerId}-popover`;
-        infoIconHTML = ` <span style="cursor:pointer;position:relative;display:inline-block;" tabindex="0" aria-describedby="${popoverId}" class="info-icon">
-            <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="#1f1f1f"><path d="M440-280h80v-240h-80v240Zm40-320q17 0 28.5-11.5T520-640q0-17-11.5-28.5T480-680q-17 0-28.5 11.5T440-640q0 17 11.5 28.5T480-600Zm0 520q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z"/></svg>
-            <div id="${popoverId}" class="custom-popover" style="display:none; position:absolute; left:25px; top:0; z-index:1000; background:#fff; border:1px solid #ccc; border-radius:6px; box-shadow:0 2px 8px rgba(0,0,0,0.15); padding:14px 18px; min-width:320px; max-width:420px; font-size:14px; color:#222;">
+        infoIconHTML = ` <span style="cursor:pointer;position:relative;display:inline-block;color:var(--text-muted);" tabindex="0" aria-describedby="${popoverId}" class="info-icon">
+            <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor"><path d="M440-280h80v-240h-80v240Zm40-320q17 0 28.5-11.5T520-640q0-17-11.5-28.5T480-680q-17 0-28.5 11.5T440-640q0 17 11.5 28.5T480-600Zm0 520q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z"/></svg>
+            <div id="${popoverId}" class="custom-popover" style="display:none; position:absolute; left:25px; top:0; z-index:1000; background:var(--popover-bg); border:1px solid var(--border-color); border-radius:6px; box-shadow:0 2px 8px rgba(0,0,0,0.15); padding:14px 18px; min-width:320px; max-width:420px; font-size:14px; color:var(--text-color);">
                 ${helpText}
             </div>
         </span>`;
@@ -766,7 +766,7 @@ function renderChartTable(labels, datasets, tableContainerId, isReverse, element
     let tableHTML = `<div id="${id}-controls" style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:6px;">
         <label style="font-weight:normal;font-size:13px;cursor:pointer;margin:0;"><input type="checkbox" id="${id}-pagination-toggle" checked style="margin-right:4px;" /> Enable pagination</label>
         <label style="font-weight:normal;font-size:13px;margin:0;display:flex;align-items:center;gap:6px;">Search:
-            <input type="text" id="${id}-search" style="height:28px;padding:2px 6px;border:1px solid #ccc;border-radius:4px;" />
+            <input type="text" id="${id}-search" style="height:28px;padding:2px 6px;border:1px solid var(--border-color);border-radius:4px;background:var(--control-bg);color:var(--text-color);" />
         </label>
     </div>`;
     tableHTML += `<table id='${id}' class="table table-bordered" style="width: 100%; border-collapse: collapse;">`;
@@ -789,7 +789,7 @@ function renderChartTable(labels, datasets, tableContainerId, isReverse, element
         // Add totals row (sum for each column, excluding datasets with '%' in set.name)
         if (datasets.length > 0 && showTotal) {
             const totalUnit = (datasets.find(set => !isPercentDataset(set)) || {}).unit;
-            tableHTML += `<tr style="font-weight:bold;background:#f7f7f7;"><td>Total</td>`;
+            tableHTML += `<tr style="font-weight:bold;background:var(--subtle-fg);"><td>Total</td>`;
 
             for (let i = 0; i < labels.length; i++) {
                 let colTotal = 0;
@@ -845,7 +845,7 @@ function renderChartTable(labels, datasets, tableContainerId, isReverse, element
         if (showTotal) {
             let hasNonPercent = datasets.some(set => !isPercentDataset(set));
             if (hasNonPercent) {
-                tableHTML += `<tr style="font-weight:bold;background:#f7f7f7;"><td>Total</td>`;
+                tableHTML += `<tr style="font-weight:bold;background:var(--subtle-fg);"><td>Total</td>`;
                 datasets.forEach(set => {
                     if (!isPercentDataset(set)) {
                         // Sum all values for this dataset
@@ -900,15 +900,15 @@ function renderChartTable(labels, datasets, tableContainerId, isReverse, element
 
                 for(var i = 0; i < comments.length; i++){
                     var c = comments[i];
-                    comment_html += `<div style="border:1px solid #ccc; border-radius:6px; padding:10px; margin-top:8px;" id="comment-block-${c.name}">
-                        <div style="font-size:12px; color:#555; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;">
+                    comment_html += `<div style="border:1px solid var(--border-color); border-radius:6px; padding:10px; margin-top:8px;" id="comment-block-${c.name}">
+                        <div style="font-size:12px; color:var(--text-muted); margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;">
                             <span><strong>${c.commented_by}</strong></span>
                             <span>
                                 <button class="btn btn-xs btn-secondary" onclick="editComment('${element_id}', '${c.name}', '${encodeURIComponent(c.comment)}')">Edit</button>
                                 <button class="btn btn-xs btn-danger" onclick="deleteComment('${element_id}', '${c.name}')">Delete</button>
                             </span>
                         </div>
-                        <div style="font-size:14px; color:#222;" id="comment-content-${c.name}">${c.comment}</div>
+                        <div style="font-size:14px; color:var(--text-color);" id="comment-content-${c.name}">${c.comment}</div>
                     </div>`;
                 }
                 const commentsContainer = document.getElementById(`${element_id}-comments-list`);
@@ -999,14 +999,14 @@ function refreshComments(element_id, start_date, end_date) {
                 var comment_html = "";
                 for(var i = 0; i < comments.length; i++){
                     var c = comments[i];
-                    comment_html += `<div style=\"border:1px solid #ccc; border-radius:6px; padding:10px; margin-top:8px;\" id=\"comment-block-${c.name}\">`
-                        + `<div style=\"font-size:12px; color:#555; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;\">`
+                    comment_html += `<div style=\"border:1px solid var(--border-color); border-radius:6px; padding:10px; margin-top:8px;\" id=\"comment-block-${c.name}\">`
+                        + `<div style=\"font-size:12px; color:var(--text-muted); margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;\">`
                         + `<span><strong>${c.commented_by}</strong></span>`
                         + `<span>`
                         + `<button class=\"btn btn-xs btn-secondary\" onclick=\"editComment('${element_id}', '${c.name}', '${encodeURIComponent(c.comment)}')\">Edit</button> `
                         + `<button class=\"btn btn-xs btn-danger\" onclick=\"deleteComment('${element_id}', '${c.name}')\">Delete</button>`
                         + `</span></div>`
-                        + `<div style=\"font-size:14px; color:#222;\" id=\"comment-content-${c.name}\">${c.comment}</div>`
+                        + `<div style=\"font-size:14px; color:var(--text-color);\" id=\"comment-content-${c.name}\">${c.comment}</div>`
                         + `</div>`;
                 }
                 const commentsContainer = document.getElementById(`${element_id}-comments-list`);
@@ -1093,7 +1093,7 @@ function renderDeferredRevenueDialog(project, financialYear, salesOrders) {
             });
 
             bodyHtml += `
-                            <tr style="font-weight:bold;background:#f7f7f7;">
+                            <tr style="font-weight:bold;background:var(--subtle-fg);">
                                 <td colspan="2">Subtotal</td>
                                 <td>${formatWithUnit(so.total, 'rand')}</td>
                             </tr>
