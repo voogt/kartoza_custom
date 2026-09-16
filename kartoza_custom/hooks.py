@@ -119,7 +119,8 @@ web_include_js = [
 override_doctype_class = {
 	# "ToDo": "custom_app.overrides.CustomToDo"
     # "E Commerce Settings": "kartoza_custom.overrides.MultiCurrency"
-    "Project": "kartoza_custom.monkey_patches.project.CustomProject"
+    "Project": "kartoza_custom.monkey_patches.project.CustomProject",
+    "Task": "kartoza_custom.monkey_patches.task.CustomTask"
 }
 
 # Document Events
