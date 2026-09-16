@@ -2181,7 +2181,7 @@ def get_sales_analytics_customers_pty(start_date, end_date):
         AND company = 'Kartoza (Pty) Ltd'
         AND party_name != ''
         AND posting_date BETWEEN '{start}' AND '{end}'
-        AND status = 'Paid'
+        AND status = 'Submitted'
         GROUP BY party_name
         """, as_dict=1, debug=0)
         all_customers.update(item["customer"] for item in final_dict)
