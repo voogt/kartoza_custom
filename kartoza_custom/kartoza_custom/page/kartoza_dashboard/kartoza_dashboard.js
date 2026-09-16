@@ -158,6 +158,11 @@ function fetchDataAndPlot() {
             "args": { start_date, end_date },
         },
         {
+            "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_devops_salary_cost',
+            "title": "Devops Salary Cost",
+            "args": { start_date, end_date },
+        },
+        {
             "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_salary_percent_of_sales',
             "title": "Salaries as % of Sales",
             "args": { start_date, end_date },
@@ -267,6 +272,11 @@ function fetchDataAndPlot() {
             "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_profit_cost_lost_revenue_data',
             "title": "Profit Center Opportunity (Profit/Loss)",
             "args": { start_date, end_date, "type_center":'Profit' },
+        },
+        {
+            "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_devops_hosting_cost_vs_revenue',
+            "title": "Devops (Hosting) Cost vs Revenue",
+            "args": { start_date, end_date },
         }
     ]
 

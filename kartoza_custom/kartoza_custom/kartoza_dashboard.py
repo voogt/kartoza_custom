@@ -1244,6 +1244,72 @@ def get_company_salary_lda(start_date, end_date):
 
 
 @frappe.whitelist(allow_guest=True)
+def get_devops_salary_cost(start_date, end_date):
+    ranges = get_month_ranges(start_date, end_date)
+    chart_data = []
+
+    department = "Devops- K"
+
+    for start, end in ranges:
+        salary_data = get_salary_slips(start, end)
+        salary_lookup = {s.department: s.total_salary for s in salary_data if s.department}
+        salaried_cost = salary_lookup.get(department, 0)
+
+        # Devops- K has a permanent employee who is paid as a contractor via
+        # Purchase Invoice instead of through payroll, so their cost doesn't
+        # show up in the Salary Slip data above.
+        contractor_cost = get_contractor_cost(department, start, end)
+
+        month_label = get_month_label(start)
+
+        chart_data.append({
+            "month": month_label,
+            "salaried_cost": salaried_cost,
+            "contractor_cost": contractor_cost,
+        })
+
+    labels = [row["month"] for row in chart_data]
+
+    data = {
+        "title": "Devops Salary Cost",
+        "labels": labels,
+        "element_id": "devops_salary_cost",
+        "isReverse": False,
+        "showTotal": True,
+        "shouldSplitLongLabels": False,
+        "isLegendReverse": False,
+        "type": "single",
+        "help": """
+        <div style='font-size: 14px;text-align: left'>
+            <b>Shows total salary costs for the Devops- K department per month:</b><br><br>
+            <ul style='margin-left: 1em;'>
+                <li><b>Salaried Staff:</b> Sum of gross pay on salary slips for Devops- K.</li>
+                <li><b>Contractor:</b> Cost of the Devops- K employee who is paid via Purchase Invoice instead of payroll (only counted for months with no salary slip).</li>
+            </ul>
+            <span style='color: #888;'>Totals are summed for the period.</span>
+        </div>
+        """,
+        "total_cards": [],
+        "datasets": [
+            {
+                "type": "bar",
+                "name": "Salaried Staff",
+                "unit": "rand",
+                "values": [f"{row['salaried_cost']:.0f}" for row in chart_data]
+            },
+            {
+                "type": "bar",
+                "name": "Contractor",
+                "unit": "rand",
+                "values": [f"{row['contractor_cost']:.0f}" for row in chart_data]
+            }
+        ]
+    }
+
+    return data
+
+
+@frappe.whitelist(allow_guest=True)
 def get_salary_percent_of_sales(start_date, end_date):
     ranges = get_month_ranges(start_date, end_date)
     chart_data = []
@@ -3183,6 +3249,122 @@ def get_timesheet_data(start_date, end_date, type_returned="hours"):
             "unit": timesheet_unit,
             "values": values
         })
+
+    return data
+
+
+@frappe.whitelist(allow_guest=True)
+def get_devops_hosting_cost_vs_revenue(start_date, end_date):
+    ranges = get_month_ranges(start_date, end_date)
+    chart_data = []
+
+    for start, end in ranges:
+        zar_rate = get_rates(end, "EUR")
+
+        purchase_sql = f"""
+            SELECT
+                COALESCE(SUM(
+                    CASE
+                        WHEN pi.company = 'Kartoza (Pty) Ltd' THEN pi.base_grand_total
+                        ELSE pi.base_grand_total * {zar_rate}
+                    END
+                ), 0) AS total_purchase_amount
+            FROM `tabPurchase Invoice` pi
+            LEFT JOIN `tabSupplier` ts ON ts.name = pi.supplier
+            WHERE pi.docstatus = 1
+            AND ts.supplier_group = 'Hosting'
+            AND pi.posting_date BETWEEN '{start}' AND '{end}'
+        """
+
+        sales_sql = f"""
+            SELECT
+                COALESCE(SUM(
+                    CASE
+                        WHEN ts.company = 'Kartoza (Pty) Ltd' THEN tsi.base_amount
+                        ELSE tsi.base_amount * {zar_rate}
+                    END
+                ), 0) AS total_sales_amount
+            FROM `tabSales Invoice Item` tsi
+            LEFT JOIN `tabSales Invoice` ts ON ts.name = tsi.parent
+            WHERE ts.status = 'Paid'
+            AND tsi.item_group IN ('Hosting', 'GeoHosting')
+            AND ts.posting_date BETWEEN '{start}' AND '{end}'
+        """
+
+        # Frappe Cloud hosting for our own site is billed by supplier
+        # 'Frappe ERPNext', but that supplier sits in the 'Accounting'
+        # supplier group, so it's not caught by the Hosting group filter above.
+        frappe_hosting_sql = f"""
+            SELECT
+                COALESCE(SUM(
+                    CASE
+                        WHEN pi.company = 'Kartoza (Pty) Ltd' THEN pi.base_grand_total
+                        ELSE pi.base_grand_total * {zar_rate}
+                    END
+                ), 0) AS total_purchase_amount
+            FROM `tabPurchase Invoice` pi
+            WHERE pi.docstatus = 1
+            AND pi.supplier = 'Frappe ERPNext'
+            AND pi.posting_date BETWEEN '{start}' AND '{end}'
+        """
+
+        purchase_total = frappe.db.sql(purchase_sql, as_dict=1, debug=0)[0]["total_purchase_amount"]
+        sales_total = frappe.db.sql(sales_sql, as_dict=1, debug=0)[0]["total_sales_amount"]
+        frappe_hosting_total = frappe.db.sql(frappe_hosting_sql, as_dict=1, debug=0)[0]["total_purchase_amount"]
+
+        month_label = get_month_label(start)
+
+        chart_data.append({
+            "month": month_label,
+            "purchase_total": f"{purchase_total:.0f}",
+            "sales_total": f"{sales_total:.0f}",
+            "frappe_hosting_total": f"{frappe_hosting_total:.0f}",
+        })
+
+    labels = [row["month"] for row in chart_data]
+
+    data = {
+        "title": "Devops (Hosting) Cost vs Revenue",
+        "labels": labels,
+        "isReverse": False,
+        "showTotal": False,
+        "shouldSplitLongLabels": False,
+        "isLegendReverse": False,
+        "element_id": "devops_hosting_cost_vs_revenue",
+        "help": """
+        <div style='font-size: 14px;text-align: left'>
+            <b>Displays Devops hosting cost vs revenue for each month:</b><br><br>
+            <ul style='margin-left: 1em;'>
+                <li><b>Purchase Cost:</b> Submitted Purchase Invoices for suppliers in the 'Hosting' supplier group.</li>
+                <li><b>Sales Revenue:</b> Paid Sales Invoices for items in the 'Hosting' or 'GeoHosting' item groups.</li>
+                <li><b>Frappe Hosting:</b> Submitted Purchase Invoices from supplier 'Frappe ERPNext' (Frappe Cloud hosting).</li>
+            </ul>
+            <span style='color: #888;'>Totals are summed for the period.</span>
+        </div>
+        """,
+        "total_cards": [],
+        "type": "single",
+        "datasets": [
+            {
+                "type": "bar",
+                "name": "Purchase Cost (Hosting Suppliers)",
+                "unit": "rand",
+                "values": [row["purchase_total"] for row in chart_data]
+            },
+            {
+                "type": "bar",
+                "name": "Sales Revenue (Hosting + GeoHosting Items)",
+                "unit": "rand",
+                "values": [row["sales_total"] for row in chart_data]
+            },
+            {
+                "type": "bar",
+                "name": "Frappe Hosting (Frappe ERPNext)",
+                "unit": "rand",
+                "values": [row["frappe_hosting_total"] for row in chart_data]
+            }
+        ]
+    }
 
     return data
 
