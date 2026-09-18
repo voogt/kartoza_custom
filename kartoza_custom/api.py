@@ -19,6 +19,23 @@ from frappe.utils.password import (
 from webshop.webshop.variant_selector.item_variants_cache import ItemVariantsCacheManager
 
 
+def _set_default_payment_schedule(doc):
+    """Give a Quotation/Sales Order a single payment schedule row: 100% due on its own date.
+
+    ERPNext's own set_payment_schedule() would add the same default row on save whenever
+    payment_schedule is empty, but only takes that path if no Payment Terms Template is set
+    on the customer/company. Clearing payment_terms_template and building the row explicitly
+    keeps the storefront checkout schedule deterministic regardless of that configuration.
+    """
+    doc.payment_terms_template = ""
+    doc.payment_schedule = []
+    doc.append("payment_schedule", {
+        "due_date": doc.transaction_date,
+        "invoice_portion": 100,
+        "payment_amount": doc.grand_total,
+    })
+
+
 def _build_frontend_password_reset_link(reset_link: str) -> str:
     # Derive the frontend origin from the incoming request's Origin header,
     # falling back to Referer, then the legacy site_config setting.
@@ -317,7 +334,7 @@ def remove_from_cart(item_code):
 
     quotation.items = remaining
     quotation.flags.ignore_permissions = True
-    quotation.payment_schedule = []
+    _set_default_payment_schedule(quotation)
     quotation.save()
     return {'success': True, 'empty': False}
 
@@ -481,8 +498,8 @@ def save_billing_address(address_line1, city, country,
         quotation.taxes_and_charges = ''
 
     quotation.flags.ignore_permissions = True
-    quotation.payment_schedule = []
     quotation.run_method('calculate_taxes_and_totals')
+    _set_default_payment_schedule(quotation)
     quotation.save()
     frappe.db.commit()
 
@@ -750,7 +767,7 @@ def complete_checkout(paystack_reference, currency=None):
     quotation = _get_cart_quotation()
     quotation.company = company
     quotation.flags.ignore_permissions = True
-    quotation.payment_schedule = []
+    _set_default_payment_schedule(quotation)
     quotation.save()
 
     fresh_quotation = frappe.get_doc('Quotation', quotation.name)
@@ -759,9 +776,9 @@ def complete_checkout(paystack_reference, currency=None):
 
     so_dict = _make_sales_order(fresh_quotation.name, ignore_permissions=True)
     sales_order = frappe.get_doc(so_dict)
-    sales_order.payment_schedule = []
     sales_order.flags.ignore_permissions = True
     sales_order.flags.ignore_mandatory = True
+    _set_default_payment_schedule(sales_order)
     sales_order.insert()
     sales_order.submit()
 
