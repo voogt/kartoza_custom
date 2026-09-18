@@ -10,7 +10,7 @@ from frappe.core.doctype.communication.email import make
 from datetime import datetime, timedelta
 import calendar
 import requests
-from .dashboard_helpers import get_rates, get_month_ranges, get_year_ranges, get_month_label, getBacklogSalesOrders, get_billing_data, get_departments, compute_department_summary_all, get_salary_slips, get_timesheet_data, compute_department_summary, get_all_data, get_profit, get_contractor_cost, get_deferred_revenue_sales_orders as _get_deferred_revenue_sales_orders
+from .dashboard_helpers import get_rates, get_month_ranges, get_year_ranges, get_month_label, getBacklogSalesOrders, get_billing_data, get_departments, compute_department_summary_all, get_salary_slips, get_timesheet_data, compute_department_summary, get_all_data, get_profit, get_contractor_cost, get_deferred_revenue_sales_orders as _get_deferred_revenue_sales_orders, get_kartoza_fiscal_year_label, get_income_forecast_breakdown_rows, INCOME_FORECAST_DATASET_SOURCES
 from erpnext.accounts.report.profit_and_loss_statement.profit_and_loss_statement import ( 
     get_data,
     get_period_list
@@ -3128,6 +3128,183 @@ def get_sales_trend_5_years():
     }
 
     return data
+
+
+@frappe.whitelist(allow_guest=True)
+def get_income_forecast_by_fiscal_year():
+    zar_rate = get_rates(None, "EUR")
+
+    def to_rand(amount, company):
+        amount = amount or 0
+        return amount if company == 'Kartoza (Pty) Ltd' else amount * zar_rate
+
+    def schedule_rows_by_parent(doctype):
+        rows = frappe.db.sql("""
+            SELECT parent, due_date, base_payment_amount
+            FROM `tabPayment Schedule`
+            WHERE parenttype = %s
+        """, doctype, as_dict=True)
+        by_parent = {}
+        for row in rows:
+            by_parent.setdefault(row.parent, []).append((row.due_date, row.base_payment_amount or 0))
+        return by_parent
+
+    def bucket_by_fiscal_year(remaining_by_doc, companies_by_doc, schedule_rows):
+        # Spreads each document's still-to-be-received amount across its own
+        # payment schedule due dates, weighted by each installment's share of
+        # the document's total scheduled amount. Documents without a payment
+        # schedule are skipped since there's no due date to forecast against.
+        buckets = {}
+        for doc_name, remaining in remaining_by_doc.items():
+            if not remaining:
+                continue
+            rows = schedule_rows.get(doc_name) or []
+            total_scheduled = sum(amount for _, amount in rows)
+            if not rows or not total_scheduled:
+                continue
+            company = companies_by_doc[doc_name]
+            for due_date, payment_amount in rows:
+                share = payment_amount / total_scheduled
+                fy = get_kartoza_fiscal_year_label(due_date)
+                buckets[fy] = buckets.get(fy, 0) + to_rand(remaining * share, company)
+        return buckets
+
+    # Sales Invoices: unpaid portion of submitted, non-cancelled invoices.
+    # outstanding_amount is in the invoice's own currency, so it's converted
+    # to company currency via conversion_rate (there's no base_outstanding_amount field).
+    sales_invoice_data = frappe.db.sql("""
+        SELECT name, company, outstanding_amount * conversion_rate AS base_outstanding_amount
+        FROM `tabSales Invoice`
+        WHERE docstatus = 1
+        AND status NOT IN ('Cancelled', 'Return', 'Credit Note Issued', 'Draft')
+        AND outstanding_amount > 0
+    """, as_dict=True)
+    si_remaining = {row.name: row.base_outstanding_amount for row in sales_invoice_data}
+    si_companies = {row.name: row.company for row in sales_invoice_data}
+    si_buckets = bucket_by_fiscal_year(si_remaining, si_companies, schedule_rows_by_parent('Sales Invoice'))
+
+    # Sales Orders: portion of the order not yet invoiced. Sales Order has no
+    # outstanding-amount field, so it's derived from order total minus
+    # already-invoiced amount (both already in company currency).
+    sales_order_data = frappe.db.sql("""
+        SELECT
+            tso.name,
+            tso.company,
+            tso.base_total - COALESCE((
+                SELECT SUM(tsii.base_amount)
+                FROM `tabSales Invoice Item` tsii
+                JOIN `tabSales Invoice` tsi ON tsi.name = tsii.parent
+                WHERE tsii.sales_order = tso.name
+                AND tsi.status NOT IN ('Cancelled', 'Return', 'Credit Note Issued', 'Draft')
+            ), 0) AS uninvoiced_total
+        FROM `tabSales Order` tso
+        WHERE tso.docstatus = 1
+        AND tso.status NOT IN ('Cancelled', 'Closed', 'Draft')
+    """, as_dict=True)
+    so_remaining = {row.name: max(row.uninvoiced_total or 0, 0) for row in sales_order_data}
+    so_companies = {row.name: row.company for row in sales_order_data}
+    so_buckets = bucket_by_fiscal_year(so_remaining, so_companies, schedule_rows_by_parent('Sales Order'))
+
+    # Quotations: full value of quotations still open (not yet won or lost),
+    # since none of it has been invoiced or paid.
+    quotation_data = frappe.db.sql("""
+        SELECT name, company, base_grand_total
+        FROM `tabQuotation`
+        WHERE status IN ('Draft', 'Open')
+    """, as_dict=True)
+    quote_remaining = {row.name: row.base_grand_total for row in quotation_data}
+    quote_companies = {row.name: row.company for row in quotation_data}
+    quote_buckets = bucket_by_fiscal_year(quote_remaining, quote_companies, schedule_rows_by_parent('Quotation'))
+
+    current_fiscal_year_start = int(get_kartoza_fiscal_year_label(now_datetime()).split('-')[0])
+
+    # Only show the current fiscal year and onward; past fiscal years (e.g.
+    # from old overdue invoices) aren't useful in a forward-looking forecast.
+    all_fiscal_years = sorted(
+        (fy for fy in set(si_buckets) | set(so_buckets) | set(quote_buckets)
+            if int(fy.split('-')[0]) >= current_fiscal_year_start),
+        key=lambda fy: int(fy.split('-')[0])
+    )
+
+    sales_invoice_values = [f"{si_buckets.get(fy, 0):.0f}" for fy in all_fiscal_years]
+    sales_order_values = [f"{so_buckets.get(fy, 0):.0f}" for fy in all_fiscal_years]
+    quotation_values = [f"{quote_buckets.get(fy, 0):.0f}" for fy in all_fiscal_years]
+
+    total_forecast = sum(float(v) for v in sales_invoice_values + sales_order_values + quotation_values)
+
+    data = {
+        "title": "Income Forecast by Fiscal Year",
+        "labels": all_fiscal_years,
+        "element_id": "income_forecast_fiscal_year",
+        "type": "single",
+        "isReverse": False,
+        "showTotal": True,
+        "shouldSplitLongLabels": False,
+        "isLegendReverse": False,
+        "help": """
+        <div style='font-size: 14px;text-align: left'>
+            <b>Forecasts income by fiscal year, based on payment schedule due dates:</b><br><br>
+            <ul style='margin-left: 1em;'>
+                <li><b>Sales Invoices (Outstanding):</b> Unpaid amount on submitted, non-cancelled invoices, split across the invoice's payment schedule installments in proportion to each installment's scheduled amount.</li>
+                <li><b>Sales Orders (Uninvoiced):</b> Amount on open sales orders not yet invoiced, split the same way across the order's payment schedule.</li>
+                <li><b>Quotations (Open Pipeline):</b> Full value of quotations still in Draft/Open status (not yet won or lost), split across the quotation's payment schedule.</li>
+                <li><b>Fiscal Year:</b> Kartoza's fiscal year (1 March - end of February), determined from each payment schedule installment's due date. Only the current fiscal year and future ones are shown; past fiscal years are excluded.</li>
+            </ul>
+            <span style='color: #888;'>Combines Kartoza (Pty) Ltd and Kartoza Unipessoal Lda; Lda amounts are converted from EUR to Rand using the latest exchange rate. Documents with no payment schedule are excluded, since there's no due date to forecast against.</span>
+        </div>
+        """,
+        "total_cards": [
+            {
+                "title": "Total Forecasted Income (Current & Future Fiscal Years)",
+                "unit": "rand",
+                "value": f"{total_forecast:.0f}"
+            }
+        ],
+        "datasets": [
+            {
+                "type": "bar",
+                "name": "Sales Invoices (Outstanding)",
+                "unit": "rand",
+                "values": sales_invoice_values
+            },
+            {
+                "type": "bar",
+                "name": "Sales Orders (Uninvoiced)",
+                "unit": "rand",
+                "values": sales_order_values
+            },
+            {
+                "type": "bar",
+                "name": "Quotations (Open Pipeline)",
+                "unit": "rand",
+                "values": quotation_values
+            },
+        ]
+    }
+
+    return data
+
+
+@frappe.whitelist(allow_guest=True)
+def get_income_forecast_breakdown(dataset, fiscal_year):
+    source = INCOME_FORECAST_DATASET_SOURCES.get(dataset)
+    rows = get_income_forecast_breakdown_rows(dataset, fiscal_year)
+
+    return {
+        "doctype": source["doctype"] if source else None,
+        "description": source["description"] if source else None,
+        "rows": [
+            {
+                "document": row["document"],
+                "company": row["company"],
+                "due_date": row["due_date"],
+                "remaining_amount": f"{row['remaining_amount']:.0f}",
+                "installment_share": f"{row['installment_share'] * 100:.0f}",
+                "contribution": f"{row['contribution']:.0f}",
+            }
+            for row in rows
+        ]
+    }
 
 
 @frappe.whitelist(allow_guest=True)

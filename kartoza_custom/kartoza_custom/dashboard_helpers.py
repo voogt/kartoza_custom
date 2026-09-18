@@ -440,6 +440,143 @@ def get_sa_financial_year_label(date_value):
     fy_year = date_obj.year + 1 if date_obj.month >= 4 else date_obj.year
     return f"FY{fy_year}"
 
+def get_kartoza_fiscal_year_label(date_value):
+    """Return Kartoza's fiscal year label (1 March - end of February) as
+    'YYYY-YYYY+1', matching the naming of the Fiscal Year records configured
+    in this system (e.g. due dates in Mar 2025 - Feb 2026 -> '2025-2026')."""
+    if not date_value:
+        return None
+
+    if isinstance(date_value, datetime):
+        date_obj = date_value.date()
+    elif isinstance(date_value, str):
+        date_obj = datetime.strptime(date_value.split(" ")[0], "%Y-%m-%d").date()
+    else:
+        date_obj = date_value
+
+    start_year = date_obj.year if date_obj.month >= 3 else date_obj.year - 1
+    return f"{start_year}-{start_year + 1}"
+
+# Maps an Income Forecast by Fiscal Year dataset name to the doctype it's
+# sourced from and a short note on how its "remaining" amount is worked out,
+# shown in the breakdown dialog so users can see where a figure came from.
+INCOME_FORECAST_DATASET_SOURCES = {
+    "Sales Invoices (Outstanding)": {
+        "doctype": "Sales Invoice",
+        "description": "Outstanding (unpaid) amount on the invoice.",
+    },
+    "Sales Orders (Uninvoiced)": {
+        "doctype": "Sales Order",
+        "description": "Order total minus the amount already invoiced against it.",
+    },
+    "Quotations (Open Pipeline)": {
+        "doctype": "Quotation",
+        "description": "Full quotation value (still Draft/Open, not yet won or lost).",
+    },
+}
+
+def get_income_forecast_breakdown_rows(dataset, fiscal_year):
+    """Return the individual documents behind one cell of the Income Forecast
+    by Fiscal Year chart.
+
+    Re-derives the same "remaining amount" and payment-schedule weighting
+    used to build that chart (see get_income_forecast_by_fiscal_year in
+    kartoza_dashboard.py), but keeps only the installments that fall in
+    ``fiscal_year`` and returns one row per contributing document instead of
+    a single summed total.
+
+    :param dataset: Dataset name as shown in the chart, e.g. 'Sales Invoices (Outstanding)'.
+    :type dataset: str
+
+    :param fiscal_year: Fiscal year label, e.g. '2026-2027'.
+    :type fiscal_year: str
+
+    :returns: List of dicts with document, company, due_date, remaining_amount,
+        installment_share and contribution (contribution already converted to Rand).
+    :rtype: list
+    """
+    source = INCOME_FORECAST_DATASET_SOURCES.get(dataset)
+    if not source or not fiscal_year:
+        return []
+
+    doctype = source["doctype"]
+    zar_rate = get_rates(None, "EUR")
+
+    if doctype == "Sales Invoice":
+        doc_rows = frappe.db.sql("""
+            SELECT name, company, outstanding_amount * conversion_rate AS remaining
+            FROM `tabSales Invoice`
+            WHERE docstatus = 1
+            AND status NOT IN ('Cancelled', 'Return', 'Credit Note Issued', 'Draft')
+            AND outstanding_amount > 0
+        """, as_dict=True)
+    elif doctype == "Sales Order":
+        doc_rows = frappe.db.sql("""
+            SELECT
+                tso.name,
+                tso.company,
+                tso.base_total - COALESCE((
+                    SELECT SUM(tsii.base_amount)
+                    FROM `tabSales Invoice Item` tsii
+                    JOIN `tabSales Invoice` tsi ON tsi.name = tsii.parent
+                    WHERE tsii.sales_order = tso.name
+                    AND tsi.status NOT IN ('Cancelled', 'Return', 'Credit Note Issued', 'Draft')
+                ), 0) AS remaining
+            FROM `tabSales Order` tso
+            WHERE tso.docstatus = 1
+            AND tso.status NOT IN ('Cancelled', 'Closed', 'Draft')
+        """, as_dict=True)
+    else:
+        doc_rows = frappe.db.sql("""
+            SELECT name, company, base_grand_total AS remaining
+            FROM `tabQuotation`
+            WHERE status IN ('Draft', 'Open')
+        """, as_dict=True)
+
+    remaining_by_doc = {row.name: max(row.remaining or 0, 0) for row in doc_rows}
+    company_by_doc = {row.name: row.company for row in doc_rows}
+
+    schedule_rows = frappe.db.sql("""
+        SELECT parent, due_date, base_payment_amount
+        FROM `tabPayment Schedule`
+        WHERE parenttype = %s
+    """, doctype, as_dict=True)
+    schedule_by_doc = {}
+    for row in schedule_rows:
+        schedule_by_doc.setdefault(row.parent, []).append((row.due_date, row.base_payment_amount or 0))
+
+    breakdown = []
+    for doc_name, remaining in remaining_by_doc.items():
+        if not remaining:
+            continue
+        rows = schedule_by_doc.get(doc_name) or []
+        total_scheduled = sum(amount for _, amount in rows)
+        if not rows or not total_scheduled:
+            continue
+
+        company = company_by_doc[doc_name]
+        for due_date, payment_amount in rows:
+            if get_kartoza_fiscal_year_label(due_date) != fiscal_year:
+                continue
+
+            share = payment_amount / total_scheduled
+            contribution = remaining * share
+            if company != 'Kartoza (Pty) Ltd':
+                contribution *= zar_rate
+            if not contribution:
+                continue
+
+            breakdown.append({
+                "document": doc_name,
+                "company": company,
+                "due_date": str(due_date),
+                "remaining_amount": remaining,
+                "installment_share": share,
+                "contribution": contribution,
+            })
+
+    return sorted(breakdown, key=lambda row: row["due_date"])
+
 def get_all_data(projects, start_date=None, end_date=None):
     if not projects:
         return {

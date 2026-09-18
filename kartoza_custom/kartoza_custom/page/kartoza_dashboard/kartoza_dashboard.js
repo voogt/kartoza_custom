@@ -254,6 +254,11 @@ function fetchDataAndPlot() {
             "args": {},
         },
         {
+            "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_income_forecast_by_fiscal_year',
+            "title": "Income Forecast by Fiscal Year",
+            "args": {},
+        },
+        {
             "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_cost_profit_center_data',
             "title": "Cost Center True Cost (Profit/Loss)",
             "args": { start_date, end_date, "type_center":'Cost' },
@@ -779,10 +784,15 @@ function renderChartTable(labels, datasets, tableContainerId, isReverse, element
         });
         tableHTML += '</tr></thead><tbody>';
         // Rows for each dataset
+        const isIncomeForecastChart = element_id === 'income_forecast_fiscal_year';
         datasets.forEach(set => {
             tableHTML += `<tr><td>${set.name}</td>`;
-            set.values.forEach(value => {
-                tableHTML += `<td>${formatWithUnit(value, set.unit)}</td>`;
+            set.values.forEach((value, labelIdx) => {
+                if (isIncomeForecastChart && Number(value) !== 0) {
+                    tableHTML += `<td class="income-forecast-cell" style="cursor:pointer;text-decoration:underline;color:#2490ef;" data-dataset="${escapeHtmlAttr(set.name)}" data-fiscal-year="${escapeHtmlAttr(labels[labelIdx])}" title="Click to view breakdown">${formatWithUnit(value, set.unit)}</td>`;
+                } else {
+                    tableHTML += `<td>${formatWithUnit(value, set.unit)}</td>`;
+                }
             });
             tableHTML += '</tr>';
         });
@@ -871,6 +881,11 @@ function renderChartTable(labels, datasets, tableContainerId, isReverse, element
         container.querySelectorAll('.deferred-revenue-cell').forEach(cell => {
             cell.addEventListener('click', function() {
                 showDeferredRevenueDialog(this.getAttribute('data-project'), this.getAttribute('data-fy'));
+            });
+        });
+        container.querySelectorAll('.income-forecast-cell').forEach(cell => {
+            cell.addEventListener('click', function() {
+                showIncomeForecastDialog(this.getAttribute('data-dataset'), this.getAttribute('data-fiscal-year'));
             });
         });
     }
@@ -1110,6 +1125,103 @@ function renderDeferredRevenueDialog(project, financialYear, salesOrders) {
             {
                 fieldtype: 'HTML',
                 fieldname: 'deferred_revenue_html',
+                options: bodyHtml
+            }
+        ]
+    });
+    dialog.show();
+}
+
+// Maps an Income Forecast dataset name to the doctype route used for links
+// to the underlying documents (kept in sync with INCOME_FORECAST_DATASET_SOURCES
+// in dashboard_helpers.py).
+const INCOME_FORECAST_DOCTYPE_ROUTES = {
+    'Sales Invoice': 'sales-invoice',
+    'Sales Order': 'sales-order',
+    'Quotation': 'quotation'
+};
+
+// Fetch and show the documents behind an Income Forecast by Fiscal Year cell
+function showIncomeForecastDialog(dataset, fiscalYear) {
+    if (!dataset || !fiscalYear) return;
+
+    frappe.dom.freeze('Loading forecast breakdown...');
+
+    frappe.call({
+        method: 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_income_forecast_breakdown',
+        args: { dataset, fiscal_year: fiscalYear },
+        type: 'GET',
+        callback: function(r) {
+            const message = r.message || {};
+            renderIncomeForecastDialog(dataset, fiscalYear, message.doctype, message.description, message.rows || []);
+        },
+        error: function() {
+            frappe.msgprint("Error occurred while fetching forecast breakdown.");
+        },
+        always: function() {
+            frappe.dom.unfreeze();
+        }
+    });
+}
+
+function renderIncomeForecastDialog(dataset, fiscalYear, doctype, description, rows) {
+    const route = INCOME_FORECAST_DOCTYPE_ROUTES[doctype] || '';
+
+    let bodyHtml = '';
+    if (description) {
+        bodyHtml += `<p style="color:var(--text-muted);margin-bottom:14px;">${escapeHtml(description)} Each document's remaining amount is split across its own payment schedule installments (weighted by each installment's scheduled amount), and only the installments due in ${escapeHtml(fiscalYear)} are shown here.</p>`;
+    }
+
+    if (!rows.length) {
+        bodyHtml += '<p>No documents found for this amount.</p>';
+    } else {
+        bodyHtml += `
+            <table class="table table-bordered" style="width:100%;">
+                <thead>
+                    <tr>
+                        <th>${escapeHtml(doctype || 'Document')}</th>
+                        <th>Company</th>
+                        <th>Installment Due Date</th>
+                        <th>Document Remaining</th>
+                        <th>Installment Share</th>
+                        <th>Forecast Contribution (Rand)</th>
+                    </tr>
+                </thead>
+                <tbody>`;
+
+        let total = 0;
+        rows.forEach(row => {
+            total += Number(row.contribution) || 0;
+            const link = route
+                ? `<a href="/app/${route}/${encodeURIComponent(row.document)}" target="_blank">${escapeHtml(row.document)}</a>`
+                : escapeHtml(row.document);
+            bodyHtml += `
+                    <tr>
+                        <td>${link}</td>
+                        <td>${escapeHtml(row.company)}</td>
+                        <td>${escapeHtml(row.due_date)}</td>
+                        <td>${formatWithUnit(row.remaining_amount, 'rand')}</td>
+                        <td>${escapeHtml(row.installment_share)}%</td>
+                        <td>${formatWithUnit(row.contribution, 'rand')}</td>
+                    </tr>`;
+        });
+
+        bodyHtml += `
+                    <tr style="font-weight:bold;background:var(--subtle-fg);">
+                        <td colspan="5">Total</td>
+                        <td>${formatWithUnit(total, 'rand')}</td>
+                    </tr>
+                </tbody>
+            </table>`;
+    }
+
+    const dialog = new frappe.ui.Dialog({
+        title: `${escapeHtml(dataset)} - ${escapeHtml(fiscalYear)}`,
+        size: 'extra-large',
+        fields: [
+            {
+                fieldtype: 'HTML',
+                fieldname: 'income_forecast_html',
                 options: bodyHtml
             }
         ]
