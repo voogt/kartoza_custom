@@ -5,7 +5,7 @@ import frappe
 from frappe import whitelist
 from frappe import _
 from frappe.utils.global_search import search as default_search
-from frappe.utils import now_datetime, cint, sbool, escape_html, add_days
+from frappe.utils import now_datetime, cint, sbool, escape_html
 from frappe.model.naming import make_autoname
 from frappe.core.doctype.communication.email import make
 from frappe.rate_limiter import rate_limit
@@ -22,12 +22,19 @@ from webshop.webshop.variant_selector.item_variants_cache import ItemVariantsCac
 DEFAULT_PAYMENT_TERMS_TEMPLATE = "Net 30"
 
 
-def _get_default_payment_terms_template() -> str:
-    """Return the name of the site's 30-day Net Payment Terms Template.
+def _get_default_payment_terms_template(company: str = None) -> str:
+    """Return the Payment Terms Template to apply to storefront Quotations/Sales Orders.
 
-    Created on first use so storefront checkout works even on sites where
-    Payment Terms Template has been made mandatory on Quotation.
+    Uses the template configured on the company's enabled Paystack Gateway Setting
+    when one is set, otherwise falls back to the site's 30-day Net Payment Terms
+    Template (created on first use so storefront checkout works even on sites where
+    Payment Terms Template has been made mandatory on Quotation).
     """
+    from frappe_paystack.utils import resolve_payment_terms_template
+    configured_template = resolve_payment_terms_template(company)
+    if configured_template:
+        return configured_template
+
     if frappe.db.exists("Payment Terms Template", DEFAULT_PAYMENT_TERMS_TEMPLATE):
         return DEFAULT_PAYMENT_TERMS_TEMPLATE
 
@@ -46,14 +53,16 @@ def _get_default_payment_terms_template() -> str:
 
 
 def _set_default_payment_schedule(doc):
-    """Give a Quotation/Sales Order a single payment schedule row: 100% due 30 days out.
+    """Give a Quotation/Sales Order a payment schedule matching its Payment Terms Template.
 
     ERPNext's own set_payment_schedule() would add a default row on save whenever
     payment_schedule is empty, but only takes that path if no Payment Terms Template is set
-    on the customer/company. Setting the 30-day template and building the row explicitly
+    on the customer/company. Resolving the template and building the schedule explicitly
     keeps the storefront checkout schedule deterministic regardless of that configuration,
     and satisfies sites where Payment Terms Template has been made mandatory.
     """
+    from erpnext.controllers.accounts_controller import get_payment_terms
+
     # set_payment_schedule() always resolves party_account_currency first, which performs a
     # frappe.has_permission("Account", ...) check against the session user - not affected by
     # doc.flags.ignore_permissions - and portal/website users never have Account permissions.
@@ -63,13 +72,10 @@ def _set_default_payment_schedule(doc):
         doc.party_account_currency = frappe.get_cached_value(
             "Company", doc.company, "default_currency"
         )
-    doc.payment_terms_template = _get_default_payment_terms_template()
+    doc.payment_terms_template = _get_default_payment_terms_template(doc.company)
     doc.payment_schedule = []
-    doc.append("payment_schedule", {
-        "due_date": add_days(doc.transaction_date, 30),
-        "invoice_portion": 100,
-        "payment_amount": doc.grand_total,
-    })
+    for term in get_payment_terms(doc.payment_terms_template, doc.transaction_date, doc.grand_total, doc.base_grand_total):
+        doc.append("payment_schedule", term)
 
 
 def _build_frontend_password_reset_link(reset_link: str) -> str:
