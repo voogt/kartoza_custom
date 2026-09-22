@@ -255,7 +255,7 @@ function fetchDataAndPlot() {
         },
         {
             "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_income_forecast_by_fiscal_year',
-            "title": "Income Forecast by Fiscal Year",
+            "title": "Income Forecast by Month",
             "args": {},
         },
         {
@@ -784,12 +784,12 @@ function renderChartTable(labels, datasets, tableContainerId, isReverse, element
         });
         tableHTML += '</tr></thead><tbody>';
         // Rows for each dataset
-        const isIncomeForecastChart = element_id === 'income_forecast_fiscal_year';
+        const isIncomeForecastChart = element_id === 'income_forecast_month';
         datasets.forEach(set => {
             tableHTML += `<tr><td>${set.name}</td>`;
             set.values.forEach((value, labelIdx) => {
                 if (isIncomeForecastChart && Number(value) !== 0) {
-                    tableHTML += `<td class="income-forecast-cell" style="cursor:pointer;text-decoration:underline;color:#2490ef;" data-dataset="${escapeHtmlAttr(set.name)}" data-fiscal-year="${escapeHtmlAttr(labels[labelIdx])}" title="Click to view breakdown">${formatWithUnit(value, set.unit)}</td>`;
+                    tableHTML += `<td class="income-forecast-cell" style="cursor:pointer;text-decoration:underline;color:#2490ef;" data-dataset="${escapeHtmlAttr(set.name)}" data-month="${escapeHtmlAttr(labels[labelIdx])}" title="Click to view breakdown">${formatWithUnit(value, set.unit)}</td>`;
                 } else {
                     tableHTML += `<td>${formatWithUnit(value, set.unit)}</td>`;
                 }
@@ -885,7 +885,7 @@ function renderChartTable(labels, datasets, tableContainerId, isReverse, element
         });
         container.querySelectorAll('.income-forecast-cell').forEach(cell => {
             cell.addEventListener('click', function() {
-                showIncomeForecastDialog(this.getAttribute('data-dataset'), this.getAttribute('data-fiscal-year'));
+                showIncomeForecastDialog(this.getAttribute('data-dataset'), this.getAttribute('data-month'));
             });
         });
     }
@@ -1141,19 +1141,19 @@ const INCOME_FORECAST_DOCTYPE_ROUTES = {
     'Quotation': 'quotation'
 };
 
-// Fetch and show the documents behind an Income Forecast by Fiscal Year cell
-function showIncomeForecastDialog(dataset, fiscalYear) {
-    if (!dataset || !fiscalYear) return;
+// Fetch and show the documents behind an Income Forecast by Month cell
+function showIncomeForecastDialog(dataset, month) {
+    if (!dataset || !month) return;
 
     frappe.dom.freeze('Loading forecast breakdown...');
 
     frappe.call({
         method: 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_income_forecast_breakdown',
-        args: { dataset, fiscal_year: fiscalYear },
+        args: { dataset, month },
         type: 'GET',
         callback: function(r) {
             const message = r.message || {};
-            renderIncomeForecastDialog(dataset, fiscalYear, message.doctype, message.description, message.rows || []);
+            renderIncomeForecastDialog(dataset, month, message.doctype, message.description, message.rows || []);
         },
         error: function() {
             frappe.msgprint("Error occurred while fetching forecast breakdown.");
@@ -1164,12 +1164,12 @@ function showIncomeForecastDialog(dataset, fiscalYear) {
     });
 }
 
-function renderIncomeForecastDialog(dataset, fiscalYear, doctype, description, rows) {
+function renderIncomeForecastDialog(dataset, month, doctype, description, rows) {
     const route = INCOME_FORECAST_DOCTYPE_ROUTES[doctype] || '';
 
     let bodyHtml = '';
     if (description) {
-        bodyHtml += `<p style="color:var(--text-muted);margin-bottom:14px;">${escapeHtml(description)} Each document's remaining amount is split across its own payment schedule installments (weighted by each installment's scheduled amount), and only the installments due in ${escapeHtml(fiscalYear)} are shown here.</p>`;
+        bodyHtml += `<p style="color:var(--text-muted);margin-bottom:14px;">${escapeHtml(description)} Each document's remaining amount is split across its own payment schedule installments (weighted by each installment's scheduled amount), and only the installments due in ${escapeHtml(month)} are shown here.</p>`;
     }
 
     if (!rows.length) {
@@ -1216,7 +1216,7 @@ function renderIncomeForecastDialog(dataset, fiscalYear, doctype, description, r
     }
 
     const dialog = new frappe.ui.Dialog({
-        title: `${escapeHtml(dataset)} - ${escapeHtml(fiscalYear)}`,
+        title: `${escapeHtml(dataset)} - ${escapeHtml(month)}`,
         size: 'extra-large',
         fields: [
             {

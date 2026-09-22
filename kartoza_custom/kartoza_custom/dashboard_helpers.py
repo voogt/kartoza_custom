@@ -457,6 +457,27 @@ def get_kartoza_fiscal_year_label(date_value):
     start_year = date_obj.year if date_obj.month >= 3 else date_obj.year - 1
     return f"{start_year}-{start_year + 1}"
 
+def get_month_start(date_value):
+    """Return the first day of the calendar month containing ``date_value``,
+    as a ``date`` object (sortable and hashable, unlike a display label)."""
+    if not date_value:
+        return None
+
+    if isinstance(date_value, datetime):
+        date_obj = date_value.date()
+    elif isinstance(date_value, str):
+        date_obj = datetime.strptime(date_value.split(" ")[0], "%Y-%m-%d").date()
+    else:
+        date_obj = date_value
+
+    return date_obj.replace(day=1)
+
+def get_income_forecast_month_label(date_value):
+    """Return the display label for an Income Forecast by Month bucket, e.g.
+    'Sep 2026'. Matches the label a bucket's month_start would render as."""
+    month_start = get_month_start(date_value)
+    return month_start.strftime('%b %Y') if month_start else None
+
 # Maps an Income Forecast by Fiscal Year dataset name to the doctype it's
 # sourced from and a short note on how its "remaining" amount is worked out,
 # shown in the breakdown dialog so users can see where a figure came from.
@@ -475,28 +496,28 @@ INCOME_FORECAST_DATASET_SOURCES = {
     },
 }
 
-def get_income_forecast_breakdown_rows(dataset, fiscal_year):
+def get_income_forecast_breakdown_rows(dataset, month_label):
     """Return the individual documents behind one cell of the Income Forecast
-    by Fiscal Year chart.
+    by Month chart.
 
     Re-derives the same "remaining amount" and payment-schedule weighting
     used to build that chart (see get_income_forecast_by_fiscal_year in
     kartoza_dashboard.py), but keeps only the installments that fall in
-    ``fiscal_year`` and returns one row per contributing document instead of
+    ``month_label`` and returns one row per contributing document instead of
     a single summed total.
 
     :param dataset: Dataset name as shown in the chart, e.g. 'Sales Invoices (Outstanding)'.
     :type dataset: str
 
-    :param fiscal_year: Fiscal year label, e.g. '2026-2027'.
-    :type fiscal_year: str
+    :param month_label: Month label as shown on the chart, e.g. 'Sep 2026'.
+    :type month_label: str
 
     :returns: List of dicts with document, company, due_date, remaining_amount,
         installment_share and contribution (contribution already converted to Rand).
     :rtype: list
     """
     source = INCOME_FORECAST_DATASET_SOURCES.get(dataset)
-    if not source or not fiscal_year:
+    if not source or not month_label:
         return []
 
     doctype = source["doctype"]
@@ -556,7 +577,7 @@ def get_income_forecast_breakdown_rows(dataset, fiscal_year):
 
         company = company_by_doc[doc_name]
         for due_date, payment_amount in rows:
-            if get_kartoza_fiscal_year_label(due_date) != fiscal_year:
+            if get_income_forecast_month_label(due_date) != month_label:
                 continue
 
             share = payment_amount / total_scheduled
