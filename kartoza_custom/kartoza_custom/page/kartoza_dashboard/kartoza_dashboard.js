@@ -158,6 +158,11 @@ function fetchDataAndPlot() {
             "args": { start_date, end_date },
         },
         {
+            "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_devops_salary_cost',
+            "title": "Devops Salary Cost",
+            "args": { start_date, end_date },
+        },
+        {
             "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_salary_percent_of_sales',
             "title": "Salaries as % of Sales",
             "args": { start_date, end_date },
@@ -184,12 +189,12 @@ function fetchDataAndPlot() {
         },
         {
             "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_company_pipeline_opportunities_lda',
-            "title": "Pipeline Opportunity Kartoza Lda (Draft/Open)",
+            "title": "Pipeline Opportunity Kartoza Unipessoal Lda (Draft/Open)",
             "args": { start_date, end_date },
         },
         {
             "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_company_pipeline_lda',
-            "title": "Pipeline Quotation Kartoza Lda (Draft/Open)",
+            "title": "Pipeline Quotation Kartoza Unipessoal Lda (Draft/Open)",
             "args": { start_date, end_date },
         },
         
@@ -235,7 +240,7 @@ function fetchDataAndPlot() {
         },
         {
             "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_tender_summary',
-            "title": "Tender Summary",
+            "title": "Proposals Report",
             "args": { start_date, end_date },
         },
         {
@@ -244,13 +249,23 @@ function fetchDataAndPlot() {
             "args": { start_date, end_date },
         },
         {
+            "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_sales_trend_5_years',
+            "title": "Sales Trend (Last 5 Years)",
+            "args": {},
+        },
+        {
+            "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_income_forecast_by_fiscal_year',
+            "title": "Income Forecast by Month",
+            "args": {},
+        },
+        {
             "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_cost_profit_center_data',
             "title": "Cost Center True Cost (Profit/Loss)",
             "args": { start_date, end_date, "type_center":'Cost' },
         },
         {
             "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_profit_cost_lost_revenue_data',
-            "title": "Cost Center Lost Opportunity (Profit/Loss)",
+            "title": "Cost Center Opportunity (Profit/Loss)",
             "args": { start_date, end_date, "type_center":'Cost' },
         },
         {
@@ -260,8 +275,13 @@ function fetchDataAndPlot() {
         },
         {
             "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_profit_cost_lost_revenue_data',
-            "title": "Profit Center Lost Opportunity (Profit/Loss)",
+            "title": "Profit Center Opportunity (Profit/Loss)",
             "args": { start_date, end_date, "type_center":'Profit' },
+        },
+        {
+            "method": 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_devops_hosting_cost_vs_revenue',
+            "title": "Devops (Hosting) Cost vs Revenue",
+            "args": { start_date, end_date },
         }
     ]
 
@@ -278,42 +298,64 @@ function fetchDataAndPlot() {
         }
     }
 
-    // Helper to wrap frappe.call in a Promise for sequential execution
-    function callMethodAsync(index) {
-        return new Promise((resolve, reject) => {
+    // Fire the HTTP request for one method and resolve with its result (no DOM work here).
+    // Kept separate from rendering so a batch of these can run concurrently while
+    // rendering still happens afterwards in the original array order.
+    function fetchMethodData(index) {
+        return new Promise((resolve) => {
             frappe.call({
                 method: methods[index]["method"],
                 args: methods[index]["args"],
                 type: 'GET',
                 callback: function(r) {
-                    if (r.message) {
-                        drawChart(r.message.labels, r.message.datasets, r.message.title, r.message.element_id, r.message.type, r.message.isReverse, r.message.help, r.message.shouldSplitLongLabels, r.message.showTotal);
-                        if(r.message.total_cards){
-                            addCards(r.message.total_cards);
-                        }
-                        resolve();
-                    } else {
-                        frappe.msgprint("No data returned.");
-                        resolve();
-                    }
+                    resolve(r && r.message);
                 },
-                error: function(err) {
+                error: function() {
                     frappe.msgprint("Error occurred while fetching data.");
-                    resolve(); // Continue to next even on error
+                    resolve(null);
                 }
             });
         });
     }
 
-    // Sequentially call all methods using async/await
-    (async function runSequentially() {
-        for (let i = 0; i < methods.length; i++) {
-            await callMethodAsync(i);
+    function renderMethodResult(index, message) {
+        if (!message) {
+            frappe.msgprint("No data returned.");
+            return;
+        }
+        const chartRefs = drawChart(message.labels, message.datasets, message.title, message.element_id, message.type, message.isReverse, message.help, message.shouldSplitLongLabels, message.showTotal);
+        if (message.total_cards) {
+            addCards(message.total_cards);
+        }
+        if (methods[index]["title"] === "Billable Hours") {
+            setupBillableHoursStaffToggle(chartRefs);
+        }
+        if (methods[index]["title"] === "Current open SLA's") {
+            setupOpenSlaCategoryFilter(chartRefs);
+        }
+        if (methods[index]["title"] === "Proposals Report") {
+            setupTenderSummaryTypeFilter(chartRefs);
+        }
+    }
+
+    // Run all method calls in fixed-size concurrent batches instead of one at a
+    // time. Charts are still drawn in the original top-to-bottom order (each
+    // batch is rendered in order once the whole batch resolves), but the
+    // network round-trips within a batch overlap instead of queueing serially.
+    const CONCURRENCY = 6;
+    (async function runInBatches() {
+        for (let start = 0; start < methods.length; start += CONCURRENCY) {
+            const batchIndexes = [];
+            for (let i = start; i < Math.min(start + CONCURRENCY, methods.length); i++) {
+                batchIndexes.push(i);
+            }
+            const batchResults = await Promise.all(batchIndexes.map(fetchMethodData));
+            batchIndexes.forEach((index, i) => renderMethodResult(index, batchResults[i]));
         }
         // Hide loader after all calls
         document.getElementById('loader').style.display = 'none';
     })();
-    
+
 }
 
 const addCards = (data) => {
@@ -324,20 +366,43 @@ const addCards = (data) => {
         data.forEach(card => {
             const cardElement = document.createElement('div');
             cardElement.className = 'card col-md-2';
-            cardElement.style.margin = "10px"
+            cardElement.style.cssText = 'margin:10px;background:var(--card-bg);color:var(--text-color);border:1px solid var(--border-color);';
+            cardElement.dataset.cardTitle = card.title;
             cardElement.innerHTML = `
-                <div class="card-header" style="height:80px">${card.title}</div>
-                <div class="card-body">${formatNumber(card.value)}</div>
+                <div class="card-header" style="height:80px;background:var(--subtle-fg);color:var(--text-color);border-bottom:1px solid var(--border-color);">${card.title}</div>
+                <div class="card-body" style="background:var(--card-bg);color:var(--text-color);">${formatWithUnit(card.value, card.unit)}</div>
             `;
             parentElement.appendChild(cardElement);
         });
     }
 }
 
-function drawChart(labels, datasets, title, element_id, barmode, isReverse, helpText, shouldSplitLongLabels, showTotal) {
-    // Ensure unique element_id for each chart
-    const unique_element_id = `${element_id}-${generateRandomId()}`;
-    const containerId = `${unique_element_id}-container`;
+// Update an already-rendered card's value in place (matched by title)
+function updateCardValue(title, value, unit) {
+    const parentElement = document.getElementById('parent-cards');
+    if (!parentElement) return;
+    const cardElement = parentElement.querySelector(`[data-card-title="${CSS.escape(title)}"]`);
+    if (!cardElement) return;
+    const body = cardElement.querySelector('.card-body');
+    if (body) body.innerHTML = formatWithUnit(value, unit);
+}
+
+// A 26-color qualitative palette (Plotly Express "Alphabet" set) so charts with
+// many datasets (e.g. Activity Cost, with 20+ categories) don't cycle back to
+// colors already used by an earlier series in the same chart.
+const QUALITATIVE_CHART_COLORS = [
+    '#90AD1C', '#3283FE', '#85660D', '#FBE426', '#565656',
+    '#1C8356', '#16FF32', '#F7E1A0', '#E2E2E2', '#1CBE4F',
+    '#C4451C', '#08306B', '#FE00FA', '#325A9B', '#FEAF16',
+    '#F8A19F', '#FA0087', '#F6222E', '#1CFFCE', '#2ED9FF',
+    '#B10DA1', '#C075A6', '#FC1CBF', '#B00068', '#782AB6',
+    '#AA0DFE',
+];
+
+// Render (or re-render in place) the Plotly chart for an existing chart element.
+function renderPlot(chartElementId, labels, datasets, barmode, shouldSplitLongLabels) {
+    // Some datasets (e.g. Risk) are only meant for the table, not the chart itself
+    datasets = datasets.filter(set => !set.excludeFromChart);
 
     // Determine if any label is long (e.g., > 12 chars)
     const maxLabelLength = Math.max(...labels.map(l => l.length));
@@ -371,20 +436,32 @@ function drawChart(labels, datasets, title, element_id, barmode, isReverse, help
         tickfontSize = 9; // smaller font size for rotated labels
     }
 
+    // Datasets measured as a percentage share a "rand"/count scale with the other
+    // bars if plotted on the same axis, which flattens the line into a near-zero
+    // strip. Route them to a secondary (right-hand) y-axis so their own scale is used.
+    const hasPercentDataset = datasets.some(set => (set.unit || '').toLowerCase() === 'percent');
+
     // Generate traces for Plotly chart
-    const traces = datasets.map(set => ({
-        x: processedLabels,
-        y: set.values,
-        name: set.name,
-        type: set.type || 'bar',
-        customdata: set.values.map(v => formatNumber(v)),
-        // Show legend (dataset name) as the title in the hovertemplate
-        hovertemplate: `<b>${set.name}</b><br>%{x}: %{customdata}<extra></extra>`
-    }));
+    const traces = datasets.map((set, index) => {
+        const isPercent = (set.unit || '').toLowerCase() === 'percent';
+        const color = QUALITATIVE_CHART_COLORS[index % QUALITATIVE_CHART_COLORS.length];
+        return {
+            x: processedLabels,
+            y: set.values,
+            name: set.name,
+            type: set.type || 'bar',
+            yaxis: isPercent ? 'y2' : 'y',
+            marker: { color },
+            line: { color },
+            customdata: set.values.map(v => formatWithUnit(v, set.unit)),
+            // Show legend (dataset name) as the title in the hovertemplate
+            hovertemplate: `<b>${set.name}</b><br>%{x}: %{customdata}<extra></extra>`
+        };
+    });
 
     let layout = {
         legend: {},
-        margin: {b: shouldRotate ? 120 : 60, t: 60, l: 60, r: 30},
+        margin: {b: shouldRotate ? 120 : 60, t: 60, l: 60, r: hasPercentDataset ? 60 : 30},
         xaxis: {
             tickangle: shouldRotate ? -45 : 0,
             automargin: true,
@@ -395,6 +472,18 @@ function drawChart(labels, datasets, title, element_id, barmode, isReverse, help
             title: { text: "" }
         }
     };
+
+    if (hasPercentDataset) {
+        layout.yaxis2 = {
+            overlaying: 'y',
+            side: 'right',
+            automargin: true,
+            title: { text: "%" },
+            ticksuffix: '%',
+            showgrid: false,
+            rangemode: 'tozero'
+        };
+    }
 
     if (barmode === 'stack') {
         layout.barmode = 'stack';
@@ -412,15 +501,25 @@ function drawChart(labels, datasets, title, element_id, barmode, isReverse, help
         layout.margin.t = 100; // increase top margin to accommodate legend
     }
 
+    // Render the chart without the top toolbar
+    Plotly.newPlot(chartElementId, traces, layout, {displayModeBar: false});
+}
+
+function drawChart(labels, datasets, title, element_id, barmode, isReverse, helpText, shouldSplitLongLabels, showTotal) {
+    // Ensure unique element_id for each chart
+    const unique_element_id = `${element_id}-${generateRandomId()}`;
+    const containerId = `${unique_element_id}-container`;
+    const tableId = `${unique_element_id}-table`;
+
     // Create a container for the chart and table using insertAdjacentHTML to preserve previous DOM nodes
     const parentElement = document.getElementById('parent-chart');
     // Add info icon with custom HTML popover if helpText is provided
     let infoIconHTML = '';
     if (helpText) {
         const popoverId = `${containerId}-popover`;
-        infoIconHTML = ` <span style="cursor:pointer;position:relative;display:inline-block;" tabindex="0" aria-describedby="${popoverId}" class="info-icon">
-            <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="#1f1f1f"><path d="M440-280h80v-240h-80v240Zm40-320q17 0 28.5-11.5T520-640q0-17-11.5-28.5T480-680q-17 0-28.5 11.5T440-640q0 17 11.5 28.5T480-600Zm0 520q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z"/></svg>
-            <div id="${popoverId}" class="custom-popover" style="display:none; position:absolute; left:25px; top:0; z-index:1000; background:#fff; border:1px solid #ccc; border-radius:6px; box-shadow:0 2px 8px rgba(0,0,0,0.15); padding:14px 18px; min-width:320px; max-width:420px; font-size:14px; color:#222;">
+        infoIconHTML = ` <span style="cursor:pointer;position:relative;display:inline-block;color:var(--text-muted);" tabindex="0" aria-describedby="${popoverId}" class="info-icon">
+            <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor"><path d="M440-280h80v-240h-80v240Zm40-320q17 0 28.5-11.5T520-640q0-17-11.5-28.5T480-680q-17 0-28.5 11.5T440-640q0 17 11.5 28.5T480-600Zm0 520q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z"/></svg>
+            <div id="${popoverId}" class="custom-popover" style="display:none; position:absolute; left:25px; top:0; z-index:1000; background:var(--popover-bg); border:1px solid var(--border-color); border-radius:6px; box-shadow:0 2px 8px rgba(0,0,0,0.15); padding:14px 18px; min-width:320px; max-width:420px; font-size:14px; color:var(--text-color);">
                 ${helpText}
             </div>
         </span>`;
@@ -429,7 +528,7 @@ function drawChart(labels, datasets, title, element_id, barmode, isReverse, help
         <div id="${containerId}" style="margin-bottom: 80px;">
             <h3 style='text-align: center;'>${title}${infoIconHTML}</h3>
             <div id="${unique_element_id}" style="width: 100%; height: 480px;"></div>
-            <div id="${unique_element_id}-table" style="margin-top: 20px;"></div>
+            <div id="${tableId}" style="margin-top: 20px;"></div>
             <hr>
         </div>
     `);
@@ -450,11 +549,12 @@ function drawChart(labels, datasets, title, element_id, barmode, isReverse, help
         }
     }
 
-    // Render the chart without the top toolbar
-    Plotly.newPlot(unique_element_id, traces, layout, {displayModeBar: false});
+    renderPlot(unique_element_id, labels, datasets, barmode, shouldSplitLongLabels);
 
     // Render the table below the chart
-    renderChartTable(labels, datasets, `${unique_element_id}-table`, isReverse, element_id, showTotal);
+    renderChartTable(labels, datasets, tableId, isReverse, element_id, showTotal);
+
+    return { containerId, chartId: unique_element_id, tableId };
 }
 
 function generateRandomId(prefix = 'id') {
@@ -463,12 +563,218 @@ function generateRandomId(prefix = 'id') {
     return `${prefix}-${randomStr}`;
 }
 
+// Add "Include all staff" and "Include unbillable hours" checkboxes under the
+// Billable Hours chart title, and refresh that chart (and its total cards) in
+// place when either is toggled.
+function setupBillableHoursStaffToggle(chartRefs) {
+    if (!chartRefs) return;
+    const container = document.getElementById(chartRefs.containerId);
+    const titleEl = container && container.querySelector('h3');
+    if (!titleEl) return;
+
+    const toggleWrapper = document.createElement('div');
+    toggleWrapper.style.cssText = 'display:flex; justify-content:center; align-items:center; gap:16px; flex-wrap:wrap; font-size:13px; font-weight:normal; margin-top:6px;';
+    toggleWrapper.innerHTML = `
+        <label style="cursor:pointer; margin:0;">
+            <input type="checkbox" id="${chartRefs.chartId}-include-all-staff" style="margin-right:4px;" /> Include all staff (ignore utilization flag)
+        </label>
+        <label style="cursor:pointer; margin:0;">
+            <input type="checkbox" id="${chartRefs.chartId}-include-unbillable" style="margin-right:4px;" /> Include unbillable hours
+        </label>
+        <span id="${chartRefs.chartId}-include-all-staff-spinner" class="spinner-border spinner-border-sm" role="status" aria-hidden="true" style="display:none; vertical-align:middle;"></span>
+    `;
+    titleEl.insertAdjacentElement('afterend', toggleWrapper);
+
+    const includeAllStaffCheckbox = toggleWrapper.querySelector(`#${chartRefs.chartId}-include-all-staff`);
+    const includeUnbillableCheckbox = toggleWrapper.querySelector(`#${chartRefs.chartId}-include-unbillable`);
+
+    function onToggleChange() {
+        refreshBillableHoursChart(chartRefs, includeAllStaffCheckbox.checked, includeUnbillableCheckbox.checked);
+    }
+    includeAllStaffCheckbox.addEventListener('change', onToggleChange);
+    includeUnbillableCheckbox.addEventListener('change', onToggleChange);
+}
+
+function refreshBillableHoursChart(chartRefs, includeAllStaff, includeUnbillable) {
+    const start_date = document.getElementById("start_date").value;
+    const end_date = document.getElementById("end_date").value;
+
+    const includeAllStaffCheckbox = document.getElementById(`${chartRefs.chartId}-include-all-staff`);
+    const includeUnbillableCheckbox = document.getElementById(`${chartRefs.chartId}-include-unbillable`);
+    const spinner = document.getElementById(`${chartRefs.chartId}-include-all-staff-spinner`);
+    if (includeAllStaffCheckbox) includeAllStaffCheckbox.disabled = true;
+    if (includeUnbillableCheckbox) includeUnbillableCheckbox.disabled = true;
+    if (spinner) spinner.style.display = 'inline-block';
+
+    frappe.call({
+        method: 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_billable_hours',
+        args: {
+            start_date,
+            end_date,
+            include_all_staff: includeAllStaff ? 1 : 0,
+            include_unbillable: includeUnbillable ? 1 : 0
+        },
+        type: 'GET',
+        callback: function(r) {
+            if (!r.message) {
+                frappe.msgprint("No data returned.");
+                return;
+            }
+            renderPlot(chartRefs.chartId, r.message.labels, r.message.datasets, r.message.type, r.message.shouldSplitLongLabels);
+            renderChartTable(r.message.labels, r.message.datasets, chartRefs.tableId, r.message.isReverse, r.message.element_id, r.message.showTotal);
+            (r.message.total_cards || []).forEach(card => updateCardValue(card.title, card.value, card.unit));
+        },
+        error: function() {
+            frappe.msgprint("Error occurred while fetching billable hours data.");
+        },
+        always: function() {
+            if (includeAllStaffCheckbox) includeAllStaffCheckbox.disabled = false;
+            if (includeUnbillableCheckbox) includeUnbillableCheckbox.disabled = false;
+            if (spinner) spinner.style.display = 'none';
+        }
+    });
+}
+
+// Add "All / SLA only / Hosting only" buttons under the Current open SLA's chart title,
+// and refresh that chart in place when the selection changes.
+function setupOpenSlaCategoryFilter(chartRefs) {
+    if (!chartRefs) return;
+    const container = document.getElementById(chartRefs.containerId);
+    const titleEl = container && container.querySelector('h3');
+    if (!titleEl) return;
+
+    const options = [
+        { label: 'All', value: '' },
+        { label: 'SLA only', value: 'SLA' },
+        { label: 'Hosting only', value: 'Hosting' }
+    ];
+
+    const wrapper = document.createElement('div');
+    wrapper.style.cssText = 'text-align:center; margin-top:6px;';
+    wrapper.innerHTML = options.map((opt, idx) => `
+        <button type="button" class="btn btn-default btn-xs open-sla-filter-btn" data-value="${opt.value}"
+            style="margin:0 3px;${idx === 0 ? 'font-weight:bold;' : ''}">${opt.label}</button>
+    `).join('');
+    titleEl.insertAdjacentElement('afterend', wrapper);
+
+    wrapper.querySelectorAll('.open-sla-filter-btn').forEach(btn => {
+        btn.addEventListener('click', function() {
+            wrapper.querySelectorAll('.open-sla-filter-btn').forEach(b => b.style.fontWeight = 'normal');
+            this.style.fontWeight = 'bold';
+            refreshOpenSlaChart(chartRefs, this.dataset.value);
+        });
+    });
+}
+
+function refreshOpenSlaChart(chartRefs, serviceCategory) {
+    frappe.call({
+        method: 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_open_sla',
+        args: { service_category: serviceCategory },
+        type: 'GET',
+        callback: function(r) {
+            if (!r.message) {
+                frappe.msgprint("No data returned.");
+                return;
+            }
+            renderPlot(chartRefs.chartId, r.message.labels, r.message.datasets, r.message.type, r.message.shouldSplitLongLabels);
+            renderChartTable(r.message.labels, r.message.datasets, chartRefs.tableId, r.message.isReverse, r.message.element_id, r.message.showTotal);
+        },
+        error: function() {
+            frappe.msgprint("Error occurred while fetching open SLA data.");
+        }
+    });
+}
+
+// Add "All / Opportunities only / Quotes only" buttons under the Proposals Report chart title,
+// and refresh that chart in place when the selection changes.
+function setupTenderSummaryTypeFilter(chartRefs) {
+    if (!chartRefs) return;
+    const container = document.getElementById(chartRefs.containerId);
+    const titleEl = container && container.querySelector('h3');
+    if (!titleEl) return;
+
+    const options = [
+        { label: 'All', value: '' },
+        { label: 'Opportunities only', value: 'opportunities' },
+        { label: 'Quotes only', value: 'quotes' }
+    ];
+
+    const wrapper = document.createElement('div');
+    wrapper.style.cssText = 'text-align:center; margin-top:6px;';
+    wrapper.innerHTML = options.map((opt, idx) => `
+        <button type="button" class="btn btn-default btn-xs tender-summary-filter-btn" data-value="${opt.value}"
+            style="margin:0 3px;${idx === 0 ? 'font-weight:bold;' : ''}">${opt.label}</button>
+    `).join('');
+    titleEl.insertAdjacentElement('afterend', wrapper);
+
+    wrapper.querySelectorAll('.tender-summary-filter-btn').forEach(btn => {
+        btn.addEventListener('click', function() {
+            wrapper.querySelectorAll('.tender-summary-filter-btn').forEach(b => b.style.fontWeight = 'normal');
+            this.style.fontWeight = 'bold';
+            refreshTenderSummaryChart(chartRefs, this.dataset.value);
+        });
+    });
+}
+
+function refreshTenderSummaryChart(chartRefs, typeFilter) {
+    const start_date = document.getElementById("start_date").value;
+    const end_date = document.getElementById("end_date").value;
+
+    frappe.call({
+        method: 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_tender_summary',
+        args: { start_date, end_date, type_filter: typeFilter },
+        type: 'GET',
+        callback: function(r) {
+            if (!r.message) {
+                frappe.msgprint("No data returned.");
+                return;
+            }
+            renderPlot(chartRefs.chartId, r.message.labels, r.message.datasets, r.message.type, r.message.shouldSplitLongLabels);
+            renderChartTable(r.message.labels, r.message.datasets, chartRefs.tableId, r.message.isReverse, r.message.element_id, r.message.showTotal);
+        },
+        error: function() {
+            frappe.msgprint("Error occurred while fetching tender summary data.");
+        }
+    });
+}
+
+// (Re)initialize the DataTables plugin for a chart table, honoring the pagination toggle.
+function initChartDataTable(id, enablePagination) {
+    if (!(window.jQuery && window.jQuery.fn && typeof window.jQuery.fn.DataTable === 'function')) return;
+    const $ = window.jQuery;
+    const $table = $(`#${id}`);
+    if ($.fn.DataTable.isDataTable(`#${id}`)) {
+        $table.DataTable().destroy();
+    }
+    const dt = $table.DataTable({
+        lengthChange: false,
+        ordering: false,
+        paging: enablePagination
+    });
+
+    // DataTables' own search box class names differ across versions (and it
+    // rebuilds its wrapper on every init), so hide it and drive searching
+    // from our own input that lives in the controls row next to the toggle.
+    $table.closest('.dataTables_wrapper, .dt-container').find('.dataTables_filter, .dt-search').hide();
+
+    const $searchInput = $(`#${id}-search`);
+    $searchInput.off('input').on('input', function() {
+        dt.search(this.value).draw();
+    });
+}
+
 function renderChartTable(labels, datasets, tableContainerId, isReverse, element_id, showTotal) {
 
     const isPercentDataset = (set) => String(set?.name ?? '').includes('%');
 
     let id = generateRandomId('elem');
-    let tableHTML = `<table id='${id}' class="table table-bordered" style="width: 100%; border-collapse: collapse;">`;
+    let tableHTML = `<div id="${id}-controls" style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:6px;">
+        <label style="font-weight:normal;font-size:13px;cursor:pointer;margin:0;"><input type="checkbox" id="${id}-pagination-toggle" checked style="margin-right:4px;" /> Enable pagination</label>
+        <label style="font-weight:normal;font-size:13px;margin:0;display:flex;align-items:center;gap:6px;">Search:
+            <input type="text" id="${id}-search" style="height:28px;padding:2px 6px;border:1px solid var(--border-color);border-radius:4px;background:var(--control-bg);color:var(--text-color);" />
+        </label>
+    </div>`;
+    tableHTML += `<table id='${id}' class="table table-bordered" style="width: 100%; border-collapse: collapse;">`;
 
     if(!isReverse){
         // Header row (months across)
@@ -478,16 +784,22 @@ function renderChartTable(labels, datasets, tableContainerId, isReverse, element
         });
         tableHTML += '</tr></thead><tbody>';
         // Rows for each dataset
+        const isIncomeForecastChart = element_id === 'income_forecast_month';
         datasets.forEach(set => {
             tableHTML += `<tr><td>${set.name}</td>`;
-            set.values.forEach(value => {
-                tableHTML += `<td>${formatNumber(value)}</td>`;
+            set.values.forEach((value, labelIdx) => {
+                if (isIncomeForecastChart && Number(value) !== 0) {
+                    tableHTML += `<td class="income-forecast-cell" style="cursor:pointer;text-decoration:underline;color:#2490ef;" data-dataset="${escapeHtmlAttr(set.name)}" data-month="${escapeHtmlAttr(labels[labelIdx])}" title="Click to view breakdown">${formatWithUnit(value, set.unit)}</td>`;
+                } else {
+                    tableHTML += `<td>${formatWithUnit(value, set.unit)}</td>`;
+                }
             });
             tableHTML += '</tr>';
         });
         // Add totals row (sum for each column, excluding datasets with '%' in set.name)
         if (datasets.length > 0 && showTotal) {
-            tableHTML += `<tr style="font-weight:bold;background:#f7f7f7;"><td>Total</td>`;
+            const totalUnit = (datasets.find(set => !isPercentDataset(set)) || {}).unit;
+            tableHTML += `<tr style="font-weight:bold;background:var(--subtle-fg);"><td>Total</td>`;
 
             for (let i = 0; i < labels.length; i++) {
                 let colTotal = 0;
@@ -498,7 +810,7 @@ function renderChartTable(labels, datasets, tableContainerId, isReverse, element
                     }
                 });
 
-                tableHTML += `<td>${formatNumber(colTotal)}</td>`;
+                tableHTML += `<td>${formatWithUnit(colTotal, totalUnit)}</td>`;
             }
 
             tableHTML += '</tr>';
@@ -513,8 +825,9 @@ function renderChartTable(labels, datasets, tableContainerId, isReverse, element
         });
         tableHTML += '</tr></thead><tbody>';
         // Rows for each label
+        const deferredRevenueRegex = /^Deferred Revenue (FY\d+)$/;
         labels.forEach((label, labelIdx) => {
-            tableHTML += `<tr><td>${label}</td>`;
+            tableHTML += `<tr><td>${escapeHtml(label)}</td>`;
             datasets.forEach(set => {
                 if(set.isColorCoded != undefined && set.isColorCoded){
                     if(set.values[labelIdx] >= 0 && set.values[labelIdx] < 41){
@@ -528,7 +841,12 @@ function renderChartTable(labels, datasets, tableContainerId, isReverse, element
                     }
                 }
                 else{
-                    tableHTML += `<td>${formatNumber(set.values[labelIdx])}</td>`;
+                    const fyMatch = deferredRevenueRegex.exec(set.name || '');
+                    if (fyMatch) {
+                        tableHTML += `<td class="deferred-revenue-cell" style="cursor:pointer;text-decoration:underline;color:#2490ef;" data-project="${escapeHtmlAttr(label)}" data-fy="${escapeHtmlAttr(fyMatch[1])}" title="Click to view sales orders">${formatWithUnit(set.values[labelIdx], set.unit)}</td>`;
+                    } else {
+                        tableHTML += `<td>${formatWithUnit(set.values[labelIdx], set.unit)}</td>`;
+                    }
                 }
             });
             tableHTML += '</tr>';
@@ -537,12 +855,12 @@ function renderChartTable(labels, datasets, tableContainerId, isReverse, element
         if (showTotal) {
             let hasNonPercent = datasets.some(set => !isPercentDataset(set));
             if (hasNonPercent) {
-                tableHTML += `<tr style="font-weight:bold;background:#f7f7f7;"><td>Total</td>`;
+                tableHTML += `<tr style="font-weight:bold;background:var(--subtle-fg);"><td>Total</td>`;
                 datasets.forEach(set => {
                     if (!isPercentDataset(set)) {
                         // Sum all values for this dataset
                         let total = set.values.reduce((acc, v) => acc + (Number(v) || 0), 0);
-                        tableHTML += `<td>${formatNumber(total)}</td>`;
+                        tableHTML += `<td>${formatWithUnit(total, set.unit)}</td>`;
                     } else {
                         tableHTML += `<td></td>`;
                     }
@@ -560,16 +878,28 @@ function renderChartTable(labels, datasets, tableContainerId, isReverse, element
     const container = document.getElementById(tableContainerId);
     if (container) {
         container.innerHTML = tableHTML;
+        container.querySelectorAll('.deferred-revenue-cell').forEach(cell => {
+            cell.addEventListener('click', function() {
+                showDeferredRevenueDialog(this.getAttribute('data-project'), this.getAttribute('data-fy'));
+            });
+        });
+        container.querySelectorAll('.income-forecast-cell').forEach(cell => {
+            cell.addEventListener('click', function() {
+                showIncomeForecastDialog(this.getAttribute('data-dataset'), this.getAttribute('data-month'));
+            });
+        });
     }
 
 
     // Use jQuery DataTables plugin without overriding Frappe's global DataTable constructor.
-    if (window.jQuery && window.jQuery.fn && typeof window.jQuery.fn.DataTable === 'function') {
-        window.jQuery(`#${id}`).DataTable({
-            lengthChange: false,
-            ordering: false
+    // Default is to show all rows at once; the toggle switches to paged mode.
+    const paginationToggle = document.getElementById(`${id}-pagination-toggle`);
+    if (paginationToggle) {
+        paginationToggle.addEventListener('change', function() {
+            initChartDataTable(id, this.checked);
         });
     }
+    initChartDataTable(id, true);
 
     const start_date = document.getElementById("start_date").value;
     const end_date = document.getElementById("end_date").value;
@@ -585,15 +915,15 @@ function renderChartTable(labels, datasets, tableContainerId, isReverse, element
 
                 for(var i = 0; i < comments.length; i++){
                     var c = comments[i];
-                    comment_html += `<div style="border:1px solid #ccc; border-radius:6px; padding:10px; margin-top:8px;" id="comment-block-${c.name}">
-                        <div style="font-size:12px; color:#555; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;">
+                    comment_html += `<div style="border:1px solid var(--border-color); border-radius:6px; padding:10px; margin-top:8px;" id="comment-block-${c.name}">
+                        <div style="font-size:12px; color:var(--text-muted); margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;">
                             <span><strong>${c.commented_by}</strong></span>
                             <span>
                                 <button class="btn btn-xs btn-secondary" onclick="editComment('${element_id}', '${c.name}', '${encodeURIComponent(c.comment)}')">Edit</button>
                                 <button class="btn btn-xs btn-danger" onclick="deleteComment('${element_id}', '${c.name}')">Delete</button>
                             </span>
                         </div>
-                        <div style="font-size:14px; color:#222;" id="comment-content-${c.name}">${c.comment}</div>
+                        <div style="font-size:14px; color:var(--text-color);" id="comment-content-${c.name}">${c.comment}</div>
                     </div>`;
                 }
                 const commentsContainer = document.getElementById(`${element_id}-comments-list`);
@@ -684,14 +1014,14 @@ function refreshComments(element_id, start_date, end_date) {
                 var comment_html = "";
                 for(var i = 0; i < comments.length; i++){
                     var c = comments[i];
-                    comment_html += `<div style=\"border:1px solid #ccc; border-radius:6px; padding:10px; margin-top:8px;\" id=\"comment-block-${c.name}\">`
-                        + `<div style=\"font-size:12px; color:#555; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;\">`
+                    comment_html += `<div style=\"border:1px solid var(--border-color); border-radius:6px; padding:10px; margin-top:8px;\" id=\"comment-block-${c.name}\">`
+                        + `<div style=\"font-size:12px; color:var(--text-muted); margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;\">`
                         + `<span><strong>${c.commented_by}</strong></span>`
                         + `<span>`
                         + `<button class=\"btn btn-xs btn-secondary\" onclick=\"editComment('${element_id}', '${c.name}', '${encodeURIComponent(c.comment)}')\">Edit</button> `
                         + `<button class=\"btn btn-xs btn-danger\" onclick=\"deleteComment('${element_id}', '${c.name}')\">Delete</button>`
                         + `</span></div>`
-                        + `<div style=\"font-size:14px; color:#222;\" id=\"comment-content-${c.name}\">${c.comment}</div>`
+                        + `<div style=\"font-size:14px; color:var(--text-color);\" id=\"comment-content-${c.name}\">${c.comment}</div>`
                         + `</div>`;
                 }
                 const commentsContainer = document.getElementById(`${element_id}-comments-list`);
@@ -702,6 +1032,203 @@ function refreshComments(element_id, start_date, end_date) {
         }
     });
 }
+// Escape a value for safe use as HTML text content
+function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+// Escape a value for safe use inside an HTML attribute
+function escapeHtmlAttr(value) {
+    return escapeHtml(value);
+}
+
+// Fetch and show the sales orders/line items behind a deferred revenue cell
+function showDeferredRevenueDialog(project, financialYear) {
+    if (!project || !financialYear) return;
+
+    const end_date = document.getElementById("end_date").value;
+
+    frappe.dom.freeze('Loading sales order details...');
+
+    frappe.call({
+        method: 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_deferred_revenue_sales_orders',
+        args: { project, financial_year: financialYear, end_date },
+        type: 'GET',
+        callback: function(r) {
+            const salesOrders = (r.message && r.message.sales_orders) || [];
+            renderDeferredRevenueDialog(project, financialYear, salesOrders);
+        },
+        error: function() {
+            frappe.msgprint("Error occurred while fetching sales order details.");
+        },
+        always: function() {
+            frappe.dom.unfreeze();
+        }
+    });
+}
+
+function renderDeferredRevenueDialog(project, financialYear, salesOrders) {
+    let bodyHtml = '';
+
+    if (!salesOrders.length) {
+        bodyHtml = '<p>No sales orders found for this deferred revenue amount.</p>';
+    } else {
+        salesOrders.forEach(so => {
+            bodyHtml += `
+                <div style="margin-bottom:20px;">
+                    <h5 style="margin-bottom:8px;">
+                        <a href="/app/sales-order/${encodeURIComponent(so.sales_order)}" target="_blank">
+                            ${escapeHtml(so.sales_order)}
+                        </a>
+                    </h5>
+                    <table class="table table-bordered" style="width:100%;">
+                        <thead>
+                            <tr>
+                                <th>Item</th>
+                                <th>Delivery Date</th>
+                                <th>Amount</th>
+                            </tr>
+                        </thead>
+                        <tbody>`;
+
+            so.items.forEach(item => {
+                const itemLabel = item.item_name || item.item_code || '';
+                bodyHtml += `
+                            <tr>
+                                <td>${escapeHtml(itemLabel)}</td>
+                                <td>${escapeHtml(item.delivery_date || '')}</td>
+                                <td>${formatWithUnit(item.amount, 'rand')}</td>
+                            </tr>`;
+            });
+
+            bodyHtml += `
+                            <tr style="font-weight:bold;background:var(--subtle-fg);">
+                                <td colspan="2">Subtotal</td>
+                                <td>${formatWithUnit(so.total, 'rand')}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>`;
+        });
+    }
+
+    const dialog = new frappe.ui.Dialog({
+        title: `Deferred Revenue - ${escapeHtml(project)} (${escapeHtml(financialYear)})`,
+        size: 'large',
+        fields: [
+            {
+                fieldtype: 'HTML',
+                fieldname: 'deferred_revenue_html',
+                options: bodyHtml
+            }
+        ]
+    });
+    dialog.show();
+}
+
+// Maps an Income Forecast dataset name to the doctype route used for links
+// to the underlying documents (kept in sync with INCOME_FORECAST_DATASET_SOURCES
+// in dashboard_helpers.py).
+const INCOME_FORECAST_DOCTYPE_ROUTES = {
+    'Sales Invoice': 'sales-invoice',
+    'Sales Order': 'sales-order',
+    'Quotation': 'quotation'
+};
+
+// Fetch and show the documents behind an Income Forecast by Month cell
+function showIncomeForecastDialog(dataset, month) {
+    if (!dataset || !month) return;
+
+    frappe.dom.freeze('Loading forecast breakdown...');
+
+    frappe.call({
+        method: 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_income_forecast_breakdown',
+        args: { dataset, month },
+        type: 'GET',
+        callback: function(r) {
+            const message = r.message || {};
+            renderIncomeForecastDialog(dataset, month, message.doctype, message.description, message.rows || []);
+        },
+        error: function() {
+            frappe.msgprint("Error occurred while fetching forecast breakdown.");
+        },
+        always: function() {
+            frappe.dom.unfreeze();
+        }
+    });
+}
+
+function renderIncomeForecastDialog(dataset, month, doctype, description, rows) {
+    const route = INCOME_FORECAST_DOCTYPE_ROUTES[doctype] || '';
+
+    let bodyHtml = '';
+    if (description) {
+        bodyHtml += `<p style="color:var(--text-muted);margin-bottom:14px;">${escapeHtml(description)} Each document's remaining amount is split across its own payment schedule installments (weighted by each installment's scheduled amount), and only the installments due in ${escapeHtml(month)} are shown here.</p>`;
+    }
+
+    if (!rows.length) {
+        bodyHtml += '<p>No documents found for this amount.</p>';
+    } else {
+        bodyHtml += `
+            <table class="table table-bordered" style="width:100%;">
+                <thead>
+                    <tr>
+                        <th>${escapeHtml(doctype || 'Document')}</th>
+                        <th>Company</th>
+                        <th>Installment Due Date</th>
+                        <th>Document Remaining</th>
+                        <th>Installment Share</th>
+                        <th>Forecast Contribution (Rand)</th>
+                    </tr>
+                </thead>
+                <tbody>`;
+
+        let total = 0;
+        rows.forEach(row => {
+            total += Number(row.contribution) || 0;
+            const link = route
+                ? `<a href="/app/${route}/${encodeURIComponent(row.document)}" target="_blank">${escapeHtml(row.document)}</a>`
+                : escapeHtml(row.document);
+            bodyHtml += `
+                    <tr>
+                        <td>${link}</td>
+                        <td>${escapeHtml(row.company)}</td>
+                        <td>${escapeHtml(row.due_date)}</td>
+                        <td>${formatWithUnit(row.remaining_amount, 'rand')}</td>
+                        <td>${escapeHtml(row.installment_share)}%</td>
+                        <td>${formatWithUnit(row.contribution, 'rand')}</td>
+                    </tr>`;
+        });
+
+        bodyHtml += `
+                    <tr style="font-weight:bold;background:var(--subtle-fg);">
+                        <td colspan="5">Total</td>
+                        <td>${formatWithUnit(total, 'rand')}</td>
+                    </tr>
+                </tbody>
+            </table>`;
+    }
+
+    const dialog = new frappe.ui.Dialog({
+        title: `${escapeHtml(dataset)} - ${escapeHtml(month)}`,
+        size: 'extra-large',
+        fields: [
+            {
+                fieldtype: 'HTML',
+                fieldname: 'income_forecast_html',
+                options: bodyHtml
+            }
+        ]
+    });
+    dialog.show();
+}
+
 // Format numbers with spaces as thousands separators, no M/K/B suffixes
 function formatNumber(value) {
     if (typeof value === 'number') {
@@ -712,6 +1239,22 @@ function formatNumber(value) {
         return num.toLocaleString('en-US').replace(/,/g, ' ');
     }
     return value;
+}
+
+// Append the unit (hours, employees, percent, rand, count) to a formatted number
+const UNIT_DISPLAY = {
+    rand: { prefix: 'R ' },
+    percent: { suffix: '%' },
+    hours: { suffix: ' hrs' },
+    employees: { suffix: ' employees' },
+    count: {}
+};
+
+function formatWithUnit(value, unit) {
+    const formatted = formatNumber(value);
+    const display = UNIT_DISPLAY[unit];
+    if (!display) return formatted;
+    return `${display.prefix || ''}${formatted}${display.suffix || ''}`;
 }
 
 function formatNumberShortHand(value) {

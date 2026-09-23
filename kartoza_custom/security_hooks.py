@@ -1,4 +1,12 @@
 from frappe import local, session, get_roles
+# Endpoints exempt from SQLi/spam scanning even though they are public-facing.
+# Address content (street names, unit numbers, etc.) legitimately contains
+# punctuation like ";" or "#" that trips the SQLi heuristics, and checkout
+# retries can trip the spam limiter.
+EXEMPT_METHOD_PATHS = {
+    "/api/method/kartoza_custom.api.save_billing_address",
+}
+
 # Only scan public endpoints for SQL injection
 def is_public_input_path(path):
     """Return True if path is NOT a known safe internal endpoint (scan all user-facing endpoints)."""
@@ -9,6 +17,9 @@ def is_public_input_path(path):
         return False
     # Skip internal API method calls to frappe.* (desk, core)
     if path.startswith("/api/method/frappe."):
+        return False
+    # Skip explicitly exempted endpoints (e.g. address creation)
+    if path in EXEMPT_METHOD_PATHS:
         return False
     # Otherwise, treat as public/user-facing (including /, /web_form, etc)
     return True
@@ -28,7 +39,11 @@ SQLI_PATTERNS = [
     r"\bDROP\b\s+(?:TABLE|DATABASE)\b",
     r"\bALTER\b\s+TABLE\b",
     r"(SLEEP\s*\(|BENCHMARK\s*\(|IF\s*\()",
-    r"(--|#|/\*|\*/|;)",
+    # Comment/statement-terminator markers only count as suspicious right after a
+    # quote break-out (e.g. `' --`, `';`, `'#`) - a bare ';' or '#' or '/* */' is
+    # extremely common in legit HTML/CSS (e.g. inline styles like "overflow-x: auto;")
+    # and was causing false positives on ordinary invoice/description content.
+    r"['\"]\s*(--|#|;)",
     r"XOR\(",
 ]
 
@@ -144,8 +159,14 @@ def check_sql_injection():
     data_dict = local.form_dict or {}
 
 
-    # Define keys to skip (fields likely to contain image/file data)
-    SKIP_KEYS = {"image", "file", "attachment", "filedata", "image_data", "img", "avatar", "photo", "picture", "signature"}
+    # Define keys to skip (fields likely to contain image/file data, or
+    # password fields on login/sign-up which are never interpolated into
+    # SQL and so trigger false positives when they contain characters like
+    # "--", "#", ";" or SQL keywords)
+    SKIP_KEYS = {
+        "image", "file", "attachment", "filedata", "image_data", "img", "avatar", "photo", "picture", "signature",
+        "pwd", "password", "new_password", "confirm_password", "old_password",
+    }
 
     # Helper to detect large base64-like strings or embedded image data
     def is_image_or_base64(val):

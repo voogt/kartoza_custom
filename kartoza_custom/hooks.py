@@ -119,7 +119,8 @@ web_include_js = [
 override_doctype_class = {
 	# "ToDo": "custom_app.overrides.CustomToDo"
     # "E Commerce Settings": "kartoza_custom.overrides.MultiCurrency"
-    "Project": "kartoza_custom.monkey_patches.project.CustomProject"
+    "Project": "kartoza_custom.monkey_patches.project.CustomProject",
+    "Task": "kartoza_custom.monkey_patches.task.CustomTask"
 }
 
 # Document Events
@@ -240,9 +241,9 @@ before_job = ["kartoza_custom.monkey_patches.employee_reminders.apply_monkey_pat
 # Authentication and authorization
 # --------------------------------
 
-# auth_hooks = [
-# 	"kartoza_custom.auth.validate"
-# ]
+auth_hooks = [
+	"kartoza_custom.api_access.enforce_read_only_for_api_key_auth"
+]
 
 
 
@@ -261,6 +262,29 @@ fixtures = [
 	{
 	"doctype": "Report",
 	"filters": [["name", "in", ["Kartoza Cash Flow", "All Companies Consolidated Financial Report"]]]
+   },
+	{
+	"doctype": "Custom Field",
+	"filters": [["dt", "=", "User"], ["fieldname", "=", "custom_api_read_only"]]
+   },
+	{
+	"doctype": "Custom Field",
+	"filters": [["dt", "=", "Project"], ["fieldname", "in", [
+		"custom_estimated_gross_margin",
+		"custom_estimated_gross_margin_",
+	]]]
+   },
+	{
+	"doctype": "Property Setter",
+	"filters": [["doc_type", "=", "Project"], ["field_name", "in", [
+		"total_costing_amount",
+		"total_purchase_cost",
+		"total_sales_amount",
+		"total_billable_amount",
+		"total_billed_amount",
+		"total_consumed_material_cost",
+		"gross_margin",
+	]]]
    }
 ]
 

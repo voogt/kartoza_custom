@@ -10,7 +10,7 @@ from frappe.core.doctype.communication.email import make
 from datetime import datetime, timedelta
 import calendar
 import requests
-from .dashboard_helpers import get_rates, get_month_ranges, get_month_label, getBacklogSalesOrders, get_billing_data, get_departments, compute_department_summary_all, get_salary_slips, get_timesheet_data, compute_department_summary, get_all_data, get_profit
+from .dashboard_helpers import get_rates, get_month_ranges, get_year_ranges, get_month_label, getBacklogSalesOrders, get_billing_data, get_departments, compute_department_summary_all, get_salary_slips, get_timesheet_data, compute_department_summary, get_all_data, get_profit, get_contractor_cost, get_deferred_revenue_sales_orders as _get_deferred_revenue_sales_orders, get_month_start, get_income_forecast_breakdown_rows, INCOME_FORECAST_DATASET_SOURCES
 from erpnext.accounts.report.profit_and_loss_statement.profit_and_loss_statement import ( 
     get_data,
     get_period_list
@@ -91,21 +91,25 @@ def get_staff_count(start_date, end_date):
             {
                 "type": "bar",
                 "name": "Opening Count",
+                "unit": "employees",
                 "values": opening_values
             },
             {
                 "type": "bar",
                 "name": "New Staff",
+                "unit": "employees",
                 "values": new_staff_values
             },
             {
                 "type": "bar",
                 "name": "Departures",
+                "unit": "employees",
                 "values": departure_values
             },
             {
                 "type": "bar",
                 "name": "Closing Count",
+                "unit": "employees",
                 "values": closing_values
             }
         ]
@@ -115,7 +119,11 @@ def get_staff_count(start_date, end_date):
 
 
 @frappe.whitelist(allow_guest=True)
-def get_billable_hours(start_date, end_date):
+def get_billable_hours(start_date, end_date, include_all_staff=0, include_unbillable=0):
+    # HTTP args arrive as strings (e.g. "1"/"0"), so coerce before using as a flag.
+    include_all_staff = int(include_all_staff or 0)
+    include_unbillable = int(include_unbillable or 0)
+    utilization_condition = "" if include_all_staff else " AND wd.custom_utilization = '1'"
     ranges = get_month_ranges(start_date, end_date)
     chart_data = []
     total_external = 0
@@ -346,8 +354,8 @@ def get_billable_hours(start_date, end_date):
         LEFT JOIN `tabProject` tp
             ON tsd.project = tp.name
         WHERE wd.emp_status = (CASE
-            WHEN wd.emp_status != 'Active'  AND tsd.hours !=0 AND wd.custom_utilization = '1' THEN wd.emp_status
-            WHEN wd.emp_status = 'Active' AND wd.custom_utilization = '1' THEN wd.emp_status
+            WHEN wd.emp_status != 'Active'  AND tsd.hours !=0{utilization_condition} THEN wd.emp_status
+            WHEN wd.emp_status = 'Active'{utilization_condition} THEN wd.emp_status
             ELSE NULL
             END
         )
@@ -376,8 +384,14 @@ def get_billable_hours(start_date, end_date):
             invoicable_all_staff += util_result.get("billable_hours", 0)
             uninvoicable_all_staff += util_result.get("non_billing_hours", 0)
 
+        # When unbillable hours are included in the view, fold them into the
+        # numerator so the percentage reflects all hours worked, not just billable ones.
+        comparison_hours = invoicable_all_staff
+        if include_unbillable:
+            comparison_hours += uninvoicable_all_staff
+
         capacity_comparison_percent = (
-            (invoicable_all_staff / total_capacity_hours) * 100 if total_capacity_hours else 0
+            (comparison_hours / total_capacity_hours) * 100 if total_capacity_hours else 0
         )
 
         total_invoicable_all_staff += invoicable_all_staff
@@ -396,7 +410,8 @@ def get_billable_hours(start_date, end_date):
             "investment": f"{investment:.0f}",
             "capacity_hours": f"{total_capacity_hours:.0f}",
             "holiday_hours": f"{holiday_hours:.0f}",
-            "capacity_comparison_percent": f"{capacity_comparison_percent:.0f}"
+            "capacity_comparison_percent": f"{capacity_comparison_percent:.0f}",
+            "unbillable": f"{uninvoicable_all_staff:.0f}"
         })
 
     # Transform chart_data for stacked chart
@@ -409,6 +424,7 @@ def get_billable_hours(start_date, end_date):
     capacity_comparison_percent_values = [row["capacity_comparison_percent"] for row in chart_data]
     capacity_hours = [row["capacity_hours"] for row in chart_data]
     holiday_hours = [row["holiday_hours"] for row in chart_data]
+    unbillable_values = [row["unbillable"] for row in chart_data]
 
     data = {
         "element_id": "billable_hours",
@@ -422,12 +438,13 @@ def get_billable_hours(start_date, end_date):
         <div style='font-size: 14px;text-align: left'>
             <b>Displays billable hours by project type per month:</b><br><br>
             <ul style='margin-left: 1em;'>
-                <li><b>No Project Linked:</b> Billable hours not linked to any project.</li>
-                <li><b>External/Internal/Investment:</b> Billable hours for each project type.</li>
-                <li><b>Capacity Comparison Percent %:</b> (Total billable hours / total capacity hours) × 100.</li>
+                <li><b>No Project Linked (Billable):</b> Billable hours not linked to any project.</li>
+                <li><b>External/Internal/Investment (Billable):</b> Billable hours for each project type.</li>
+                <li><b>Unbillable Hours:</b> Hours logged as not billable. Shown only when the "Include unbillable hours" toggle is on.</li>
+                <li><b>Capacity Comparison Percent %:</b> (Total billable hours / total capacity hours) × 100. Includes unbillable hours in the numerator when "Include unbillable hours" is toggled on.</li>
                 <li><b>Capacity Utilisation Staff Hours:</b> Available hours after excluding holidays</li>
                 <li><b>Holiday Hours:</b> Hours taken as holidays.</li>
-                <li>Only staff with <b>custom_utilization=1</b> are included.</li>
+                <li>Only staff with <b>custom_utilization=1</b> are included, unless "Include all staff" is toggled on.</li>
             </ul>
             <span style='color: #888;'>Totals are summed across the selected period.</span>
         </div>
@@ -435,10 +452,12 @@ def get_billable_hours(start_date, end_date):
         "total_cards": [
             {
                 "title": "Billable Hours Total",
+                "unit": "hours",
                 "value": f"{total_invoicable_all_staff:.0f}"
             },
             {
                 "title": "Unbillable Hours Total",
+                "unit": "hours",
                 "value": f"{total_uninvoicable_all_staff:.0f}"
             },
         ],
@@ -446,41 +465,56 @@ def get_billable_hours(start_date, end_date):
         "datasets": [
             {
                 "type": "bar",
-                "name": "No Project Linked",
+                "name": "No Project Linked (Billable)",
+                "unit": "hours",
                 "values": no_project_linked_values
             },
             {
                 "type": "bar",
-                "name": "External",
+                "name": "External (Billable)",
+                "unit": "hours",
                 "values": external_values
             },
             {
                 "type": "bar",
-                "name": "Internal",
+                "name": "Internal (Billable)",
+                "unit": "hours",
                 "values": internal_values
             },
             {
                 "type": "bar",
-                "name": "Investment",
+                "name": "Investment (Billable)",
+                "unit": "hours",
                 "values": investment_values
             },
             {
                 "type": "bar",
                 "name": "Holiday Hours",
+                "unit": "hours",
                 "values": holiday_hours
             },
             {
                 "type": "bar",
                 "name": "Capacity Utilisation Staff Hours",
+                "unit": "hours",
                 "values": capacity_hours
             },
             {
                 "type": "line",
                 "name": "Capacity Comparison Percent",
+                "unit": "percent",
                 "values": capacity_comparison_percent_values
             }
         ]
     }
+
+    if include_unbillable:
+        data["datasets"].append({
+            "type": "bar",
+            "name": "Unbillable Hours",
+            "unit": "hours",
+            "values": unbillable_values
+        })
 
     return data
 
@@ -579,6 +613,7 @@ def get_projects_data(start_date, end_date):
         "total_cards": [
             {
                 "title": "Total Closed Projects Value",
+                "unit": "rand",
                 "value": f"{total_projects_closed_value:.0f}"
             }
         ],
@@ -586,16 +621,19 @@ def get_projects_data(start_date, end_date):
             {
                 "type": "bar",
                 "name": "Backlog: Sold but not invoiced (Rand)",
+                "unit": "rand",
                 "values": backlog_values
             },
             {
                 "type": "bar",
                 "name": "Value (Closed Projects Rand)",
+                "unit": "rand",
                 "values": project_values
             },
             {
                 "type": "line",
                 "name": "Margin (Closed Projects) %",
+                "unit": "percent",
                 "values": margin_per_values
             },
         ]
@@ -731,6 +769,7 @@ def get_cost_profit_center_data(start_date, end_date, type_center):
         data["datasets"].append({
             "type": "bar",
             "name": name,
+            "unit": "rand",
             "values": values
         })
 
@@ -744,9 +783,9 @@ def get_profit_cost_lost_revenue_data(start_date, end_date, type_center):
     total_cost_center = 0
 
     if type_center == "Profit":
-        title = "Lost Opportunity Cost"
+        title = "Opportunity Cost"
     if type_center == "Cost":
-        title = "Cost Center Lost Opportunity (Profit/Loss)"
+        title = "Cost Center Opportunity (Profit/Loss)"
 
     for start, end in ranges:
         zar_rate = get_rates(end, "EUR")
@@ -881,11 +920,13 @@ def get_profit_cost_lost_revenue_data(start_date, end_date, type_center):
         data["datasets"].append({
             "type": "bar",
             "name": name,
+            "unit": "rand",
             "values": values
         })
         data["datasets"].append({
             "type": "line",
             "name": f"Billing Rate: {name}",
+            "unit": "rand",
             "values": billing_rate_map[name]
         })
 
@@ -990,6 +1031,7 @@ def get_activity_cost_data(start_date, end_date):
         data["datasets"].append({
             "type": "bar",
             "name": name,
+            "unit": "rand",
             "values": values
         })
 
@@ -1031,6 +1073,16 @@ def get_company_salary_pty(start_date, end_date):
         # Filter timesheets to only include objects with a 'department' attribute
         filtered_timesheets = [ts for ts in timesheets if hasattr(ts, 'department')]
         final_dict = compute_department_summary(filtered_timesheets, billing_data, salary_data, all_departments)
+
+        # Devops- K has a permanent employee who is paid as a contractor via
+        # Purchase Invoice instead of through payroll, so their cost doesn't
+        # show up in the Salary Slip data above. Report it as its own row.
+        contractor_cost = get_contractor_cost('Devops- K', start, end)
+        if contractor_cost:
+            final_dict.append({
+                "department": "Contractor",
+                "total_salary": contractor_cost
+            })
 
         sql_check_management = f"""
             SELECT * 
@@ -1084,6 +1136,7 @@ def get_company_salary_pty(start_date, end_date):
             <ul style='margin-left: 1em;'>
                 <li><b>Total Salary:</b> Sum of gross pay on salary slips.</li>
                 <li>If no salary slip for 'Management - K', adds a fixed amount.</li>
+                <li><b>Contractor:</b> Cost of Devops- K employees who are paid via Purchase Invoice instead of payroll (only counted for months with no salary slip).</li>
             </ul>
             <span style='color: #888;'>Totals are summed for the period.</span>
         </div>
@@ -1096,11 +1149,22 @@ def get_company_salary_pty(start_date, end_date):
         data["datasets"].append({
             "type": "bar",
             "name": name,
+            "unit": "rand",
             "values": values
         })
 
 
     return data
+
+
+# Fixed monthly salary figures for Kartoza Unipessoal Lda (no live salary
+# data exists for this entity). Staff got a 7% increase effective July 2026.
+LDA_BASE_SALARIES = {
+    "Management - KE": 240000,
+    "Admin - KE": 20000,
+}
+LDA_SALARY_INCREASE_DATE = "2026-07-01"
+LDA_SALARY_INCREASE_RATE = 1.07
 
 
 @frappe.whitelist(allow_guest=True)
@@ -1111,16 +1175,15 @@ def get_company_salary_lda(start_date, end_date):
     total_salary = 0
 
     for start, end in ranges:
-
+        multiplier = (
+            LDA_SALARY_INCREASE_RATE if start >= LDA_SALARY_INCREASE_DATE else 1
+        )
         final_dict = [
             {
-                "department": "Management - KE",
-                "total_salary": 240000 
-            },
-            {
-                "department": "Admin - KE",
-                "total_salary": 20000
+                "department": department,
+                "total_salary": base_salary * multiplier
             }
+            for department, base_salary in LDA_BASE_SALARIES.items()
         ]
 
         month_label = get_month_label(start)
@@ -1156,9 +1219,10 @@ def get_company_salary_lda(start_date, end_date):
         "type": "single",
         "help": """
         <div style='font-size: 14px;text-align: left'>
-            <b>Shows total salary costs per department for Kartoza Lda per month (Currency ZAR):</b><br><br>
+            <b>Shows total salary costs per department for Kartoza Unipessoal Lda per month (Currency ZAR):</b><br><br>
             <ul style='margin-left: 1em;'>
                 <li><b>Total Salary:</b> Uses fixed values for each department per month.</li>
+                <li>7% increase applied from July 2026 onwards.</li>
             </ul>
             <span style='color: #888;'>Totals are summed for the period.</span>
         </div>
@@ -1171,9 +1235,76 @@ def get_company_salary_lda(start_date, end_date):
         data["datasets"].append({
             "type": "bar",
             "name": name,
+            "unit": "rand",
             "values": values
         })
 
+
+    return data
+
+
+@frappe.whitelist(allow_guest=True)
+def get_devops_salary_cost(start_date, end_date):
+    ranges = get_month_ranges(start_date, end_date)
+    chart_data = []
+
+    department = "Devops- K"
+
+    for start, end in ranges:
+        salary_data = get_salary_slips(start, end)
+        salary_lookup = {s.department: s.total_salary for s in salary_data if s.department}
+        salaried_cost = salary_lookup.get(department, 0)
+
+        # Devops- K has a permanent employee who is paid as a contractor via
+        # Purchase Invoice instead of through payroll, so their cost doesn't
+        # show up in the Salary Slip data above.
+        contractor_cost = get_contractor_cost(department, start, end)
+
+        month_label = get_month_label(start)
+
+        chart_data.append({
+            "month": month_label,
+            "salaried_cost": salaried_cost,
+            "contractor_cost": contractor_cost,
+        })
+
+    labels = [row["month"] for row in chart_data]
+
+    data = {
+        "title": "Devops Salary Cost",
+        "labels": labels,
+        "element_id": "devops_salary_cost",
+        "isReverse": False,
+        "showTotal": True,
+        "shouldSplitLongLabels": False,
+        "isLegendReverse": False,
+        "type": "single",
+        "help": """
+        <div style='font-size: 14px;text-align: left'>
+            <b>Shows total salary costs for the Devops- K department per month:</b><br><br>
+            <ul style='margin-left: 1em;'>
+                <li><b>Salaried Staff:</b> Sum of gross pay on salary slips for Devops- K.</li>
+                <li><b>Contractor:</b> Cost of the Devops- K employee who is paid via Purchase Invoice instead of payroll (only counted for months with no salary slip).</li>
+            </ul>
+            <span style='color: #888;'>Totals are summed for the period.</span>
+        </div>
+        """,
+        "total_cards": [],
+        "datasets": [
+            {
+                "type": "bar",
+                "name": "Salaried Staff",
+                "unit": "rand",
+                "values": [f"{row['salaried_cost']:.0f}" for row in chart_data]
+            },
+            {
+                "type": "bar",
+                "name": "Contractor",
+                "unit": "rand",
+                "values": [f"{row['contractor_cost']:.0f}" for row in chart_data]
+            }
+        ]
+    }
 
     return data
 
@@ -1206,13 +1337,22 @@ def get_salary_percent_of_sales(start_date, end_date):
             SELECT
                 SUM(
                     CASE
-                        WHEN company = 'Kartoza (Pty) Ltd' THEN base_grand_total
-                        ELSE base_grand_total * {zar_rate}
+                        WHEN si.company = 'Kartoza (Pty) Ltd' THEN si.base_grand_total
+                        ELSE si.base_grand_total * {zar_rate}
                     END
                 ) AS total_sales
-            FROM `tabSales Invoice`
-            WHERE status NOT IN ('Cancelled', 'Draft', 'Return', 'Credit Note Issued')
-            AND posting_date BETWEEN '{start}' AND '{end}'
+            FROM (
+                SELECT DISTINCT tsi.name, tsi.company, tsi.base_grand_total
+                FROM `tabSales Invoice` tsi
+                INNER JOIN `tabPayment Entry Reference` per
+                    ON per.reference_doctype = 'Sales Invoice'
+                    AND per.reference_name = tsi.name
+                INNER JOIN `tabPayment Entry` pe ON pe.name = per.parent
+                WHERE tsi.docstatus = 1
+                AND tsi.status NOT IN ('Cancelled', 'Draft', 'Return', 'Credit Note Issued')
+                AND pe.docstatus = 1
+                AND pe.posting_date BETWEEN '{start}' AND '{end}'
+            ) si
         """
 
         monthly_salary = frappe.db.sql(salary_sql, as_dict=True)[0].get("total_salary") or 0
@@ -1250,7 +1390,7 @@ def get_salary_percent_of_sales(start_date, end_date):
             <ul style='margin-left: 1em;'>
                 <li><b>Salaries % of Sales:</b> (Total salaries / total sales invoices) * 100 for each month.</li>
                 <li><b>Sales Source:</b> Sales are summed from <b>base_grand_total</b>; for non-Pty companies this value is treated as EUR and converted to ZAR using the monthly EUR rate.</li>
-                <li><b>Date Filter:</b> Monthly sales amounts only include sales invoices with <b>posting_date</b> between the selected month start and end dates.</li>
+                <li><b>Date Filter:</b> Monthly sales amounts only include sales invoices that have a submitted Payment Entry whose <b>posting_date</b> falls between the selected month start and end dates (the invoice's own posting date is not used).</li>
                 <li><b>Invoice Status:</b> Sales invoices with status <b>Cancelled</b>, <b>Draft</b>, <b>Return</b>, and <b>Credit Note Issued</b> are excluded from the calculation.</li>
             </ul>
         </div>
@@ -1258,13 +1398,15 @@ def get_salary_percent_of_sales(start_date, end_date):
         "total_cards": [
             {
                 "title": "Period Salaries % of Sales",
-                "value": f"{period_percent:.2f}%"
+                "unit": "percent",
+                "value": f"{period_percent:.2f}"
             }
         ],
         "datasets": [
             {
                 "type": "bar",
                 "name": "Salaries % of Sales",
+                "unit": "percent",
                 "values": salary_percent_values
             }
         ]
@@ -1297,6 +1439,7 @@ def get_company_pipeline_pty():
         datasets.append({
             "type": "bar",
             "name": obj["quote_name"],
+            "unit": "rand",
             "values": [f"{obj['amount']:.0f}"]
         })
 
@@ -1320,6 +1463,7 @@ def get_company_pipeline_pty():
         "total_cards": [
             {
                 "title": f"Total Quotes Pty",
+                "unit": "rand",
                 "value": f"{total_quotes:.0f}"
             }
         ],
@@ -1382,14 +1526,16 @@ def get_company_pipeline_opportunities_pty():
             {
                 "type": "bar",
                 "name": "Total Amount",
+                "unit": "rand",
                 "values": total_amount_values
             },
             {
                 "type": "bar",
                 "name": "Probability(%)",
+                "unit": "percent",
                 "values": total_probability_values
             },
-            
+
         ],
         "help": """
         <div style='font-size: 14px;text-align: left'>
@@ -1403,6 +1549,7 @@ def get_company_pipeline_opportunities_pty():
         "total_cards": [
             {
                 "title": f"Total Opportunities Pty",
+                "unit": "rand",
                 "value": f"{total_opps:.0f}"
             }
         ],
@@ -1431,7 +1578,7 @@ def get_company_pipeline_opportunities_lda():
         top.probability as `probability`
         FROM `tabOpportunity` top
         WHERE top.status in ('Draft', 'Open')
-        AND top.company = 'Kartoza Lda'
+        AND top.company = 'Kartoza Unipessoal Lda'
         ORDER BY `amount` DESC
     """
 
@@ -1454,7 +1601,7 @@ def get_company_pipeline_opportunities_lda():
     total_probability_values = [row["probability"] for row in chart_data]
 
     data = {
-        "title": "Pipeline Opportunity Kartoza Lda (Draft/Open)",
+        "title": "Pipeline Opportunity Kartoza Unipessoal Lda (Draft/Open)",
         "labels": labels,
         "isReverse": True,
         "showTotal": True,
@@ -1465,18 +1612,20 @@ def get_company_pipeline_opportunities_lda():
             {
                 "type": "bar",
                 "name": "Total Amount",
+                "unit": "rand",
                 "values": total_amount_values
             },
             {
                 "type": "bar",
                 "name": "Probability(%)",
+                "unit": "percent",
                 "values": total_probability_values
             },
-            
+
         ],
         "help": """
         <div style='font-size: 14px;text-align: left'>
-            <b>Displays open opportunities for Kartoza Lda (Currency ZAR):</b><br><br>
+            <b>Displays open opportunities for Kartoza Unipessoal Lda (Currency ZAR):</b><br><br>
             <ul style='margin-left: 1em;'>
                 <li><b>Amount:</b> Value of each open opportunity (Draft/Open status), grouped by opportunity name.</li>
             </ul>
@@ -1486,6 +1635,7 @@ def get_company_pipeline_opportunities_lda():
         "total_cards": [
             {
                 "title": f"Total Opportunities Lda",
+                "unit": "rand",
                 "value": f"{total_opps:.0f}"
             }
         ],
@@ -1504,7 +1654,7 @@ def get_company_pipeline_lda():
         SUM(tq.base_grand_total * {zar_rate}) AS `amount`
         FROM `tabQuotation` tq
         WHERE tq.status in ('Draft', 'Open')
-        AND tq.company = 'Kartoza Lda'
+        AND tq.company = 'Kartoza Unipessoal Lda'
         GROUP BY tq.name
         ORDER BY `amount` DESC
     """
@@ -1522,11 +1672,12 @@ def get_company_pipeline_lda():
         datasets.append({
             "type": "bar",
             "name": obj["quote_name"],
+            "unit": "rand",
             "values": [f"{obj['amount']:.0f}"]
         })
 
     data = {
-        "title": "Pipeline Quotation Kartoza Lda (Draft/Open)",
+        "title": "Pipeline Quotation Kartoza Unipessoal Lda (Draft/Open)",
         "labels": label,
         "isReverse": False,
         "showTotal": True,
@@ -1537,7 +1688,7 @@ def get_company_pipeline_lda():
         "datasets": datasets,
         "help": """
         <div style='font-size: 14px;text-align: left'>
-            <b>Displays open quotations for Kartoza Lda (Currency ZAR):</b><br><br>
+            <b>Displays open quotations for Kartoza Unipessoal Lda (Currency ZAR):</b><br><br>
             <ul style='margin-left: 1em;'>
                 <li><b>Amount:</b> Value of each open quotation (Draft/Open status), converted to Rand if needed, grouped by quote name.</li>
             </ul>
@@ -1547,6 +1698,7 @@ def get_company_pipeline_lda():
         "total_cards": [
             {
                 "title": f"Total Quotes Lda",
+                "unit": "rand",
                 "value": f"{total_quotes:.0f}"
             }
         ],
@@ -1555,9 +1707,14 @@ def get_company_pipeline_lda():
     return data
 
 @frappe.whitelist(allow_guest=True)
-def get_open_sla():
+def get_open_sla(service_category=None):
     chart_data = []
     zar_rate = get_rates(None, "EUR")
+
+    if service_category in ("SLA", "Hosting"):
+        service_category_filter = f"tp.custom_service_category = '{service_category}'"
+    else:
+        service_category_filter = "(tp.custom_service_category = 'SLA' OR tp.custom_service_category = 'Hosting')"
 
     sql = f"""
     SELECT
@@ -1566,13 +1723,9 @@ def get_open_sla():
         tp.project_name AS project,
         tp.expected_start_date AS start_date,
         tp.expected_end_date AS end_date,
-        CASE 
-            WHEN LOWER(tp.project_name) REGEXP '(^|[[:space:]])sla([[:space:]]|$)' THEN 'SLA'
-            WHEN LOWER(tp.project_name) REGEXP '(^|[[:space:]])hosting([[:space:]]|$)' THEN 'HOSTING'
-            ELSE NULL
-        END AS sla_type
+        tp.custom_service_category as sla_type
     FROM `tabProject` tp
-
+    
     -- Subquery for Sales Orders
     LEFT JOIN (
         SELECT
@@ -1604,10 +1757,7 @@ def get_open_sla():
     ) AS si_data ON si_data.project_name = tp.name
 
     WHERE tp.status = 'Open'
-    AND (
-        LOWER(tp.project_name) REGEXP '(^|[[:space:]])sla([[:space:]]|$)'
-        OR LOWER(tp.project_name) REGEXP '(^|[[:space:]])hosting([[:space:]]|$)'
-    )
+    AND {service_category_filter}
     ORDER BY tp.expected_start_date ASC;
 
     """
@@ -1652,11 +1802,13 @@ def get_open_sla():
             {
                 "type": "bar",
                 "name": "Total Sales Order Amount",
+                "unit": "rand",
                 "values": sales_order_amount_values
             },
             {
                 "type": "bar",
                 "name": "Total Sales Invoice Amount",
+                "unit": "rand",
                 "values": sales_invoice_amount_values
             }
         ]
@@ -1778,11 +1930,13 @@ def get_open_sales_orders(start_date=None, end_date=None):
         "total_cards": [
             {
                 "title": f"Total To Be Billed",
+                "unit": "rand",
                 "value": f"{total_to_be_billed_all:.0f}"
             },
             *[
                 {
                     "title": f"Deferred Revenue {fy}",
+                    "unit": "rand",
                     "value": f"{total_deferred_revenue_by_fy.get(fy, 0):.0f}"
                 }
                 for fy in visible_financial_years
@@ -1792,18 +1946,21 @@ def get_open_sales_orders(start_date=None, end_date=None):
             {
                 "type": "bar",
                 "name": "Total Billed Amount",
+                "unit": "rand",
                 "values": total_billed_amount_values,
                 "isColorCoded": False
             },
             {
                 "type": "bar",
                 "name": "Total Sales Order",
+                "unit": "rand",
                 "values": total_billed_sales_order_values,
                 "isColorCoded": False
             },
             {
                 "type": "bar",
                 "name": "Total To Be Billed",
+                "unit": "rand",
                 "values": [f"{sale_order['total_to_be_billed']:.0f}" if sale_order.get('total_to_be_billed') else "0" for sale_order in all_sales_orders],
                 "isColorCoded": False
             },
@@ -1811,6 +1968,7 @@ def get_open_sales_orders(start_date=None, end_date=None):
                 {
                     "type": "bar",
                     "name": f"Deferred Revenue {fy}",
+                    "unit": "rand",
                     "values": [
                         f"{sale_order.get(f'deferred_revenue_{fy}', 0):.0f}"
                         for sale_order in all_sales_orders
@@ -1822,14 +1980,21 @@ def get_open_sales_orders(start_date=None, end_date=None):
             {
                 "type": "line",
                 "name": "Risk",
+                "unit": "percent",
                 "values": [f"{sale_order['risk_percentage']:.0f}" if sale_order.get('risk_percentage') else "0" for sale_order in all_sales_orders],
-                "isColorCoded": True
+                "isColorCoded": True,
+                "excludeFromChart": True
             },
 
         ]
     }
 
     return data
+
+@frappe.whitelist(allow_guest=True)
+def get_deferred_revenue_sales_orders(project, financial_year, end_date=None):
+    sales_orders = _get_deferred_revenue_sales_orders(project, financial_year, end_date)
+    return {"sales_orders": sales_orders}
 
 @frappe.whitelist(allow_guest=True)
 def get_item_wise_annual_sales_pty(start_date, end_date):
@@ -1907,6 +2072,7 @@ def get_item_wise_annual_sales_pty(start_date, end_date):
         data["datasets"].append({
             "type": "bar",
             "name": name,
+            "unit": "rand",
             "values": values
         })
 
@@ -1922,7 +2088,7 @@ def get_item_wise_annual_sales_lda(start_date, end_date):
             item_code as `item_code`
         FROM `tabSales Invoice Item` tsoi
         LEFT JOIN `tabSales Invoice` tso ON tso.name = tsoi.parent
-        WHERE tso.company = 'Kartoza Lda'
+        WHERE tso.company = 'Kartoza Unipessoal Lda'
         AND tso.posting_date BETWEEN '{start_date}' AND '{end_date}'
         AND tso.status NOT IN ('Cancelled', 'Credit Note Issued', 'Return', 'Draft')
         GROUP BY tsoi.item_code
@@ -1943,7 +2109,7 @@ def get_item_wise_annual_sales_lda(start_date, end_date):
             SUM(tsoi.base_amount ) * {zar_eur_rate} as `item_total`
         FROM `tabSales Invoice Item` tsoi
         LEFT JOIN `tabSales Invoice` tso ON tso.name = tsoi.parent
-        WHERE tso.company = 'Kartoza Lda'
+        WHERE tso.company = 'Kartoza Unipessoal Lda'
         AND tso.posting_date BETWEEN '{start}' AND '{end}'
         AND tso.status NOT IN ('Cancelled', 'Credit Note Issued', 'Return', 'Draft')
         GROUP BY tsoi.item_code
@@ -1973,12 +2139,12 @@ def get_item_wise_annual_sales_lda(start_date, end_date):
         "type": "single",
         "help": """
         <div style='font-size: 14px;text-align: left'>
-            <b>Displays per item annual sales for Kartoza Lda:</b><br><br>
+            <b>Displays per item annual sales for Kartoza Unipessoal Lda:</b><br><br>
             <ul style='margin-left: 1em;'>
                 <li><b>Item Codes:</b> Each bar represents the total sales amount for an item code per month.</li>
                 <li><b>Missing Items:</b> If an item code is present in one month but not in another, a value of 0 is shown for the missing month.</li>
                 <li><b>Period:</b> Data is grouped and displayed for each month in the selected date range.</li>
-                <li><b>Source:</b> Sales Invoice Items for Kartoza Lda, filtered by posting date and document status.</li>
+                <li><b>Source:</b> Sales Invoice Items for Kartoza Unipessoal Lda, filtered by posting date and document status.</li>
             </ul>
         </div>
         """,
@@ -1990,6 +2156,7 @@ def get_item_wise_annual_sales_lda(start_date, end_date):
         data["datasets"].append({
             "type": "bar",
             "name": name,
+            "unit": "rand",
             "values": values
         })
 
@@ -2014,6 +2181,7 @@ def get_sales_analytics_customers_pty(start_date, end_date):
         AND company = 'Kartoza (Pty) Ltd'
         AND party_name != ''
         AND posting_date BETWEEN '{start}' AND '{end}'
+        AND status = 'Submitted'
         GROUP BY party_name
         """, as_dict=1, debug=0)
         all_customers.update(item["customer"] for item in final_dict)
@@ -2057,6 +2225,7 @@ def get_sales_analytics_customers_pty(start_date, end_date):
         data["datasets"].append({
             "type": "bar",
             "name": name,
+            "unit": "rand",
             "values": values
         })
 
@@ -2080,7 +2249,7 @@ def get_sales_analytics_customers_lda(start_date, end_date):
             SUM(base_paid_amount) * {zar_eur_rate} as `paid_amount`
         FROM `tabPayment Entry`
         WHERE party_type = 'Customer'
-        AND company = 'Kartoza Lda'
+        AND company = 'Kartoza Unipessoal Lda'
         AND party_name != ''
         AND posting_date BETWEEN '{start}' AND '{end}'
         GROUP BY party_name
@@ -2109,7 +2278,7 @@ def get_sales_analytics_customers_lda(start_date, end_date):
         "type": "single",
         "help": """
         <div style='font-size: 14px;text-align: left'>
-            <b>Displays customer payment analytics for Kartoza Lda:</b><br><br>
+            <b>Displays customer payment analytics for Kartoza Unipessoal Lda:</b><br><br>
             <ul style='margin-left: 1em;'>
                 <li><b>Customer Payments:</b> Shows the total amount paid by each customer during each month in the selected period.</li>
                 <li><b>Source:</b> Data is based on Payment Entry records for customers, filtered by company and posting date.</li>
@@ -2125,6 +2294,7 @@ def get_sales_analytics_customers_lda(start_date, end_date):
         data["datasets"].append({
             "type": "bar",
             "name": name,
+            "unit": "rand",
             "values": values
         })
 
@@ -2190,9 +2360,36 @@ def get_overhead_cost_pty(start_date, end_date):
         overhead_fixed = 0
         overhead_variable = 0
 
-        fixed_overhead_accounts = ('5102 - Foreign Exchange Differencee on Salaries', '5104 - Sub-Contrator', '5112 - Domain Registration', '5115 - Hosting', '5117 - Salaries & Wages Non-Admin Staff', '5118 - Insurance as Cost of Sales', '5208 - Accounting Fees', '5232 - Insurance as Expense', '5245 - Rent Paid', '5247 - Salaries & Wages Admin Staff', '5250 - Directors remuneration')
+        fixed_overhead_accounts = (
+            '5102 - Foreign Exchange Differencee on Salaries', 
+            '5104 - Sub-Contrator', 
+            '5112 - Domain Registration', 
+            '5115 - Hosting as Cost of Sales', 
+            '5117 - Salaries & Wages Non-Admin Staff', 
+            '5118 - Insurance as Cost of Sales', 
+            '5208 - Accounting Fees', 
+            '5232 - Insurance as an Expense', 
+            '5245 - Rent Paid', 
+            '5247 - Salaries & Wages Admin Staff', 
+            '5250 - Directors remuneration'
+        )
 
-        overhead_variable_accounts = ('5120 - Training', '5122 - Bank Charges as Cost of Sales', '5123 - Exchange Gain/Loss as Cost of Sales', '5207 - Marketing', '5208-01 - Accounting Fees - MST', '5211 - Bank Charges as an Expense', '5217 - Communication', '5219 - Exchange Gain/Loss', '5220 - Gain/Loss on Asset Disposal', '5222 - Computer Expenses', '5223 - Consulting fees', '5241 - Overs and unders', '5242 - Printing & Stationary', '5250 - Travel as an Expense International')
+        overhead_variable_accounts = (
+            '5120 - Training', 
+            '5122 - Bank Charges as Cost of Sales', 
+            '5123 - Exchange Gain/Loss as Cost of Sales', 
+            '5207 - Marketing', 
+            '5208-01 - Accounting Fees - MST', 
+            '5211 - Bank Charges as an Expense', 
+            '5217 - Communication', 
+            '5219 - Exchange Gain/Loss', 
+            '5220 - Gain/Loss on Asset Disposal', 
+            '5222 - Computer Expenses', 
+            '5223 - Consulting fees', 
+            '5241 - Overs and unders', 
+            '5242 - Printing & Stationary', 
+            '5262 - Travel as an Expense International'
+        )
         
         for expense_row in expense:
             print(expense_row)
@@ -2254,21 +2451,25 @@ def get_overhead_cost_pty(start_date, end_date):
             {
                 "type": "bar",
                 "name": "Overhead Fixed Cost",
+                "unit": "rand",
                 "values": overhead_fixed_cost_values
             },
             {
                 "type": "bar",
                 "name": "Overhead Variable Cost",
+                "unit": "rand",
                 "values": overhead_variable_cost_values
             },
             {
                 "type": "bar",
                 "name": "Total Revenue",
+                "unit": "rand",
                 "values": total_revenue_values
             },
             {
                 "type": "Line",
                 "name": "Overhead %",
+                "unit": "percent",
                 "values": overhead_percantage_values
             }
         ]
@@ -2286,7 +2487,7 @@ def get_overhead_cost_lda(start_date, end_date):
     for start, end in ranges:
 
         filters = frappe._dict({
-            "company": "Kartoza Lda",
+            "company": "Kartoza Unipessoal Lda",
             "filter_based_on": "Date Range",
             "period_start_date": start,
             "period_end_date": end,
@@ -2310,12 +2511,12 @@ def get_overhead_cost_lda(start_date, end_date):
             filters.period_end_date,
             filters.filter_based_on,
             filters.periodicity,
-            company="Kartoza Lda",
+            company="Kartoza Unipessoal Lda",
 	    )
 
 
         income = get_data(
-            "Kartoza Lda",
+            "Kartoza Unipessoal Lda",
             "Income",
             "Credit",
             period_list,
@@ -2325,7 +2526,7 @@ def get_overhead_cost_lda(start_date, end_date):
         )
 
         expense = get_data(
-            "Kartoza Lda",
+            "Kartoza Unipessoal Lda",
             "Expense",
             "Debit",
             period_list,
@@ -2392,7 +2593,7 @@ def get_overhead_cost_lda(start_date, end_date):
         "total_cards": [],
         "help": """
         <div style='font-size: 14px;text-align: left'>
-            <b>Displays overhead costs for Kartoza Lda per month:</b><br><br>
+            <b>Displays overhead costs for Kartoza Unipessoal Lda per month:</b><br><br>
             <ul style='margin-left: 1em;'>
                 <li><b>Overhead Cost:</b> Sum of salary costs for selected overhead departments (PMO, Admin, Management) plus supplier payments for the period.</li>
                 <li><b>Total Revenue:</b> Total Income as calculated from income accounts for the period.</li>
@@ -2405,21 +2606,25 @@ def get_overhead_cost_lda(start_date, end_date):
             {
                 "type": "bar",
                 "name": "Overhead Fixed Cost",
+                "unit": "rand",
                 "values": overhead_fixed_cost_values
             },
             {
                 "type": "bar",
                 "name": "Overhead Variable Cost",
+                "unit": "rand",
                 "values": overhead_variable_cost_values
             },
             {
                 "type": "bar",
                 "name": "Total Revenue",
+                "unit": "rand",
                 "values": total_revenue_values
             },
             {
                 "type": "Line",
                 "name": "Overhead %",
+                "unit": "percent",
                 "values": overhead_percantage_values
             }
         ]
@@ -2499,13 +2704,14 @@ def get_project_closed_summary(start_date, end_date):
         data["datasets"].append({
             "type": "bar",
             "name": name,
+            "unit": "rand",
             "values": values
         })
 
     return data
 
 @frappe.whitelist(allow_guest=True)
-def get_tender_summary(start_date, end_date):
+def get_tender_summary(start_date, end_date, type_filter=None):
     ranges = get_month_ranges(start_date, end_date)
     chart_data = []
 
@@ -2535,7 +2741,7 @@ def get_tender_summary(start_date, end_date):
             COUNT(name) as `count_lost`,
             SUM(
                 CASE
-                    WHEN company = 'Kartoza Lda' THEN
+                    WHEN company = 'Kartoza Unipessoal Lda' THEN
                         base_total * {get_rates(end, 'EUR')}
                     ELSE
                         base_total
@@ -2571,7 +2777,7 @@ def get_tender_summary(start_date, end_date):
             COUNT(name) as `count_lost`,
             SUM(
                 CASE
-                    WHEN company = 'Kartoza Lda' THEN
+                    WHEN company = 'Kartoza Unipessoal Lda' THEN
                         base_total * {get_rates(end, 'EUR')}
                     ELSE
                         base_total
@@ -2605,10 +2811,10 @@ def get_tender_summary(start_date, end_date):
             "month": month_label,
             "lost_opportunities_count": f"{(lost_opportunities[0]['count_lost'] or 0):.0f}",
             "lost_opportunities_amount": f"{(lost_opportunities[0]['amount'] or 0):.0f}",
-            "lost_quotes_count": f"{(lost_quotes[0]['count_lost'] or 0):.0f}",
-            "lost_quotes_amount": f"{(lost_quotes[0]['amount'] or 0):.0f}",
             "won_opportunities_count": f"{(won_opportunities[0]['count_lost'] or 0):.0f}",
             "won_opportunities_amount": f"{(won_opportunities[0]['amount'] or 0):.0f}",
+            "lost_quotes_count": f"{(lost_quotes[0]['count_lost'] or 0):.0f}",
+            "lost_quotes_amount": f"{(lost_quotes[0]['amount'] or 0):.0f}",
             "won_quotes_count": f"{(won_quotes[0]['count_lost'] or 0):.0f}",
             "won_quotes_amount": f"{(won_quotes[0]['amount'] or 0):.0f}",
             "total_hours": f"{(time_arr[0]['total_hours'] or 0):.0f}",
@@ -2620,19 +2826,95 @@ def get_tender_summary(start_date, end_date):
 
     lost_opportunities_values = [row["lost_opportunities_count"] for row in chart_data]
     lost_opportunities_amounts = [row["lost_opportunities_amount"] for row in chart_data]
-    lost_quotes_values = [row["lost_quotes_count"] for row in chart_data]
-    lost_quotes_amounts = [row["lost_quotes_amount"] for row in chart_data]
     won_opportunities_values = [row["won_opportunities_count"] for row in chart_data]
     won_opportunities_amounts = [row["won_opportunities_amount"] for row in chart_data]
+    lost_quotes_values = [row["lost_quotes_count"] for row in chart_data]
+    lost_quotes_amounts = [row["lost_quotes_amount"] for row in chart_data]
     won_quotes_values = [row["won_quotes_count"] for row in chart_data]
     won_quotes_amounts = [row["won_quotes_amount"] for row in chart_data]
     total_hours_values = [row["total_hours"] for row in chart_data]
     total_costing_values = [row["total_costing"] for row in chart_data]
 
+    opportunities_datasets = [
+        {
+            "type": "bar",
+            "name": "Lost Opportunities Count",
+            "unit": "count",
+            "values": lost_opportunities_values
+        },
+        {
+            "type": "bar",
+            "name": "Lost Opportunities Amount",
+            "unit": "rand",
+            "values": lost_opportunities_amounts
+        },
+        {
+            "type": "bar",
+            "name": "Won Opportunities Count",
+            "unit": "count",
+            "values": won_opportunities_values
+        },
+        {
+            "type": "bar",
+            "name": "Won Opportunities Amount",
+            "unit": "rand",
+            "values": won_opportunities_amounts
+        },
+    ]
+
+    quotes_datasets = [
+        {
+            "type": "bar",
+            "name": "Lost Quotes Count",
+            "unit": "count",
+            "values": lost_quotes_values
+        },
+        {
+            "type": "bar",
+            "name": "Lost Quotes Amount",
+            "unit": "rand",
+            "values": lost_quotes_amounts
+        },
+        {
+            "type": "bar",
+            "name": "Won Quotes Count",
+            "unit": "count",
+            "values": won_quotes_values
+        },
+        {
+            "type": "bar",
+            "name": "Won Quotes Amount",
+            "unit": "rand",
+            "values": won_quotes_amounts
+        },
+    ]
+
+    time_datasets = [
+        {
+            "type": "bar",
+            "name": "Total Tender Hours",
+            "unit": "hours",
+            "values": total_hours_values
+        },
+        {
+            "type": "bar",
+            "name": "Total Tender Cost",
+            "unit": "rand",
+            "values": total_costing_values
+        }
+    ]
+
+    if type_filter == "opportunities":
+        datasets = [*opportunities_datasets, *time_datasets]
+    elif type_filter == "quotes":
+        datasets = [*quotes_datasets, *time_datasets]
+    else:
+        datasets = [*opportunities_datasets, *quotes_datasets, *time_datasets]
+
     data = {
         "element_id": "tender_summary",
         "type": "single",
-        "title": "Tender Summary",
+        "title": "Proposals Report",
         "labels": labels,
         "isReverse": False,
         "showTotal": False,
@@ -2643,68 +2925,16 @@ def get_tender_summary(start_date, end_date):
         <div style='font-size: 14px;text-align: left'>
             <b>Displays summary of tenders (opportunities and quotations) for the selected period:</b><br><br>
             <ul style='margin-left: 1em;'>
-                <li><b>Lost Opportunities Count/Amount:</b> Number and total value of opportunities marked as 'Lost' (converted to ZAR if needed).</li>
-                <li><b>Lost Quotes Count/Amount:</b> Number and total value of quotations marked as 'Lost' (converted to ZAR if needed).</li>
-                <li><b>Won Opportunities Count/Amount:</b> Number and total value of opportunities marked as 'Converted' (converted to ZAR if needed).</li>
-                <li><b>Won Quotes Count/Amount:</b> Number and total value of quotations marked as 'Ordered' or 'Partially Ordered' (converted to ZAR if needed).</li>
+                <li><b>Lost/Won Opportunities Count/Amount:</b> Number and total value of opportunities marked as 'Lost' or 'Converted' (converted to ZAR if needed).</li>
+                <li><b>Lost/Won Quotes Count/Amount:</b> Number and total value of quotations marked as 'Lost' or 'Ordered'/'Partially Ordered' (converted to ZAR if needed).</li>
                 <li>All amounts are summed for the period and currency conversions are applied where necessary.</li>
                 <li>Each bar represents the count or amount for the corresponding category per month.</li>
+                <li>Use the toggle above the chart to show opportunities only, quotes only, or all.</li>
             </ul>
             <span style='color: #888;'>Helps track tender performance and conversion rates over time.</span>
         </div>
         """,
-        "datasets": [
-            {
-                "type": "bar",
-                "name": "Lost Opportunities Count",
-                "values": lost_opportunities_values
-            },
-            {
-                "type": "bar",
-                "name": "Lost Opportunities Amount",
-                "values": lost_opportunities_amounts
-            },
-            {
-                "type": "bar",
-                "name": "Lost Quotes Count",
-                "values": lost_quotes_values
-            },
-            {
-                "type": "bar",
-                "name": "Lost Quotes Amount",
-                "values": lost_quotes_amounts
-            },
-            {
-                "type": "bar",
-                "name": "Won Opportunities Count",
-                "values": won_opportunities_values
-            },
-            {
-                "type": "bar",
-                "name": "Won Opportunities Amount",
-                "values": won_opportunities_amounts
-            },
-            {
-                "type": "bar",
-                "name": "Won Quotes Count",
-                "values": won_quotes_values
-            },
-            {
-                "type": "bar",
-                "name": "Won Quotes Amount",
-                "values": won_quotes_amounts
-            },
-            {
-                "type": "bar",
-                "name": "Total Tender Hours",
-                "values": total_hours_values
-            },
-            {
-                "type": "bar",
-                "name": "Total Tender Costing",
-                "values": total_costing_values
-            }
-        ]
+        "datasets": datasets
     }
 
     return data
@@ -2755,12 +2985,326 @@ def get_opportunity_trend(start_date, end_date):
             {
                 "type": "bar",
                 "name": "Opportunity Count",
+                "unit": "count",
                 "values": opp_count_values
             },
         ]
     }
 
     return data
+
+
+@frappe.whitelist(allow_guest=True)
+def get_sales_trend_5_years():
+    ranges = get_year_ranges(5)
+    chart_data = []
+
+    total_sales_orders = 0
+    total_quotes = 0
+    total_opportunities = 0
+
+    for start, end in ranges:
+        zar_eur_rate = get_rates(end, "EUR")
+        zar_usd_rate = get_rates(end, "USD")
+        zar_gbp_rate = get_rates(end, "GBP")
+
+        sales_order_sql = f"""
+            SELECT SUM(
+                CASE
+                    WHEN company = 'Kartoza (Pty) Ltd' THEN base_grand_total
+                    ELSE base_grand_total * {zar_eur_rate}
+                END
+            ) as `total`
+            FROM `tabSales Order`
+            WHERE docstatus = 1
+            AND status NOT IN ('Cancelled', 'Closed')
+            AND transaction_date BETWEEN '{start}' AND '{end}'
+        """
+
+        quotation_sql = f"""
+            SELECT SUM(
+                CASE
+                    WHEN company = 'Kartoza (Pty) Ltd' THEN base_grand_total
+                    ELSE base_grand_total * {zar_eur_rate}
+                END
+            ) as `total`
+            FROM `tabQuotation`
+            WHERE status != 'Cancelled'
+            AND transaction_date BETWEEN '{start}' AND '{end}'
+        """
+
+        opportunity_sql = f"""
+            SELECT SUM(
+                CASE
+                    WHEN currency = 'EUR' THEN opportunity_amount * {zar_eur_rate}
+                    WHEN currency = 'USD' THEN opportunity_amount * {zar_usd_rate}
+                    WHEN currency = 'GBP' THEN opportunity_amount * {zar_gbp_rate}
+                    ELSE opportunity_amount
+                END
+            ) as `total`
+            FROM `tabOpportunity`
+            WHERE creation BETWEEN '{start}' AND '{end}'
+        """
+
+        sales_order_total = frappe.db.sql(sales_order_sql, as_dict=True)[0].total or 0
+        quotation_total = frappe.db.sql(quotation_sql, as_dict=True)[0].total or 0
+        opportunity_total = frappe.db.sql(opportunity_sql, as_dict=True)[0].total or 0
+
+        total_sales_orders += sales_order_total
+        total_quotes += quotation_total
+        total_opportunities += opportunity_total
+
+        year_label = start[:4]
+
+        chart_data.append({
+            "year": year_label,
+            "sales_orders": f"{sales_order_total:.0f}",
+            "quotes": f"{quotation_total:.0f}",
+            "opportunities": f"{opportunity_total:.0f}",
+        })
+
+    labels = [row["year"] for row in chart_data]
+    sales_order_values = [row["sales_orders"] for row in chart_data]
+    quote_values = [row["quotes"] for row in chart_data]
+    opportunity_values = [row["opportunities"] for row in chart_data]
+
+    data = {
+        "element_id": "sales_trend_5_years",
+        "type": "single",
+        "title": "Sales Trend (Last 5 Years)",
+        "labels": labels,
+        "isReverse": False,
+        "showTotal": True,
+        "shouldSplitLongLabels": False,
+        "isLegendReverse": False,
+        "help": """
+        <div style='font-size: 14px;text-align: left'>
+            <b>Shows yearly sales trends for the past 5 years:</b><br><br>
+            <ul style='margin-left: 1em;'>
+                <li><b>Sales Orders:</b> Total value of submitted, non-cancelled sales orders per year, converted to Rand.</li>
+                <li><b>Quotes:</b> Total value of non-cancelled quotations per year, converted to Rand.</li>
+                <li><b>Opportunities:</b> Total value of opportunities created per year, converted to Rand.</li>
+            </ul>
+            <span style='color: #888;'>Combines Kartoza (Pty) Ltd and Kartoza Unipessoal Lda. The most recent year is year-to-date.</span>
+        </div>
+        """,
+        "total_cards": [
+            {
+                "title": "Total Sales Orders (5 Years)",
+                "unit": "rand",
+                "value": f"{total_sales_orders:.0f}"
+            },
+            {
+                "title": "Total Quotes (5 Years)",
+                "unit": "rand",
+                "value": f"{total_quotes:.0f}"
+            },
+            {
+                "title": "Total Opportunities (5 Years)",
+                "unit": "rand",
+                "value": f"{total_opportunities:.0f}"
+            },
+        ],
+        "datasets": [
+            {
+                "type": "bar",
+                "name": "Sales Orders",
+                "unit": "rand",
+                "values": sales_order_values
+            },
+            {
+                "type": "bar",
+                "name": "Quotes",
+                "unit": "rand",
+                "values": quote_values
+            },
+            {
+                "type": "bar",
+                "name": "Opportunities",
+                "unit": "rand",
+                "values": opportunity_values
+            },
+        ]
+    }
+
+    return data
+
+
+@frappe.whitelist(allow_guest=True)
+def get_income_forecast_by_fiscal_year():
+    zar_rate = get_rates(None, "EUR")
+
+    def to_rand(amount, company):
+        amount = amount or 0
+        return amount if company == 'Kartoza (Pty) Ltd' else amount * zar_rate
+
+    def schedule_rows_by_parent(doctype):
+        rows = frappe.db.sql("""
+            SELECT parent, due_date, base_payment_amount
+            FROM `tabPayment Schedule`
+            WHERE parenttype = %s
+        """, doctype, as_dict=True)
+        by_parent = {}
+        for row in rows:
+            by_parent.setdefault(row.parent, []).append((row.due_date, row.base_payment_amount or 0))
+        return by_parent
+
+    def bucket_by_month(remaining_by_doc, companies_by_doc, schedule_rows):
+        # Spreads each document's still-to-be-received amount across its own
+        # payment schedule due dates, weighted by each installment's share of
+        # the document's total scheduled amount. Documents without a payment
+        # schedule are skipped since there's no due date to forecast against.
+        buckets = {}
+        for doc_name, remaining in remaining_by_doc.items():
+            if not remaining:
+                continue
+            rows = schedule_rows.get(doc_name) or []
+            total_scheduled = sum(amount for _, amount in rows)
+            if not rows or not total_scheduled:
+                continue
+            company = companies_by_doc[doc_name]
+            for due_date, payment_amount in rows:
+                share = payment_amount / total_scheduled
+                month = get_month_start(due_date)
+                buckets[month] = buckets.get(month, 0) + to_rand(remaining * share, company)
+        return buckets
+
+    # Sales Invoices: unpaid portion of submitted, non-cancelled invoices.
+    # outstanding_amount is in the invoice's own currency, so it's converted
+    # to company currency via conversion_rate (there's no base_outstanding_amount field).
+    sales_invoice_data = frappe.db.sql("""
+        SELECT name, company, outstanding_amount * conversion_rate AS base_outstanding_amount
+        FROM `tabSales Invoice`
+        WHERE docstatus = 1
+        AND status NOT IN ('Cancelled', 'Return', 'Credit Note Issued', 'Draft')
+        AND outstanding_amount > 0
+    """, as_dict=True)
+    si_remaining = {row.name: row.base_outstanding_amount for row in sales_invoice_data}
+    si_companies = {row.name: row.company for row in sales_invoice_data}
+    si_buckets = bucket_by_month(si_remaining, si_companies, schedule_rows_by_parent('Sales Invoice'))
+
+    # Sales Orders: portion of the order not yet invoiced. Sales Order has no
+    # outstanding-amount field, so it's derived from order total minus
+    # already-invoiced amount (both already in company currency).
+    sales_order_data = frappe.db.sql("""
+        SELECT
+            tso.name,
+            tso.company,
+            tso.base_total - COALESCE((
+                SELECT SUM(tsii.base_amount)
+                FROM `tabSales Invoice Item` tsii
+                JOIN `tabSales Invoice` tsi ON tsi.name = tsii.parent
+                WHERE tsii.sales_order = tso.name
+                AND tsi.status NOT IN ('Cancelled', 'Return', 'Credit Note Issued', 'Draft')
+            ), 0) AS uninvoiced_total
+        FROM `tabSales Order` tso
+        WHERE tso.docstatus = 1
+        AND tso.status NOT IN ('Cancelled', 'Closed', 'Draft')
+    """, as_dict=True)
+    so_remaining = {row.name: max(row.uninvoiced_total or 0, 0) for row in sales_order_data}
+    so_companies = {row.name: row.company for row in sales_order_data}
+    so_buckets = bucket_by_month(so_remaining, so_companies, schedule_rows_by_parent('Sales Order'))
+
+    # Quotations: full value of quotations still open (not yet won or lost),
+    # since none of it has been invoiced or paid.
+    quotation_data = frappe.db.sql("""
+        SELECT name, company, base_grand_total
+        FROM `tabQuotation`
+        WHERE status IN ('Draft', 'Open')
+    """, as_dict=True)
+    quote_remaining = {row.name: row.base_grand_total for row in quotation_data}
+    quote_companies = {row.name: row.company for row in quotation_data}
+    quote_buckets = bucket_by_month(quote_remaining, quote_companies, schedule_rows_by_parent('Quotation'))
+
+    current_month_start = get_month_start(now_datetime())
+
+    # Only show the current month and onward; past months (e.g. from old
+    # overdue invoices) aren't useful in a forward-looking forecast.
+    all_months = sorted(
+        month for month in set(si_buckets) | set(so_buckets) | set(quote_buckets)
+        if month >= current_month_start
+    )
+    month_labels = [month.strftime('%b %Y') for month in all_months]
+
+    sales_invoice_values = [f"{si_buckets.get(month, 0):.0f}" for month in all_months]
+    sales_order_values = [f"{so_buckets.get(month, 0):.0f}" for month in all_months]
+    quotation_values = [f"{quote_buckets.get(month, 0):.0f}" for month in all_months]
+
+    total_forecast = sum(float(v) for v in sales_invoice_values + sales_order_values + quotation_values)
+
+    data = {
+        "title": "Income Forecast by Month",
+        "labels": month_labels,
+        "element_id": "income_forecast_month",
+        "type": "single",
+        "isReverse": False,
+        "showTotal": True,
+        "shouldSplitLongLabels": False,
+        "isLegendReverse": False,
+        "help": """
+        <div style='font-size: 14px;text-align: left'>
+            <b>Forecasts income by month, based on payment schedule due dates:</b><br><br>
+            <ul style='margin-left: 1em;'>
+                <li><b>Sales Invoices (Outstanding):</b> Unpaid amount on submitted, non-cancelled invoices, split across the invoice's payment schedule installments in proportion to each installment's scheduled amount.</li>
+                <li><b>Sales Orders (Uninvoiced):</b> Amount on open sales orders not yet invoiced, split the same way across the order's payment schedule.</li>
+                <li><b>Quotations (Open Pipeline):</b> Full value of quotations still in Draft/Open status (not yet won or lost), split across the quotation's payment schedule.</li>
+                <li><b>Month:</b> Calendar month of each payment schedule installment's due date. Only the current month and future ones are shown; past months are excluded.</li>
+            </ul>
+            <span style='color: #888;'>Combines Kartoza (Pty) Ltd and Kartoza Unipessoal Lda; Lda amounts are converted from EUR to Rand using the latest exchange rate. Documents with no payment schedule are excluded, since there's no due date to forecast against.</span>
+        </div>
+        """,
+        "total_cards": [
+            {
+                "title": "Total Forecasted Income (Current & Future Months)",
+                "unit": "rand",
+                "value": f"{total_forecast:.0f}"
+            }
+        ],
+        "datasets": [
+            {
+                "type": "bar",
+                "name": "Sales Invoices (Outstanding)",
+                "unit": "rand",
+                "values": sales_invoice_values
+            },
+            {
+                "type": "bar",
+                "name": "Sales Orders (Uninvoiced)",
+                "unit": "rand",
+                "values": sales_order_values
+            },
+            {
+                "type": "bar",
+                "name": "Quotations (Open Pipeline)",
+                "unit": "rand",
+                "values": quotation_values
+            },
+        ]
+    }
+
+    return data
+
+
+@frappe.whitelist(allow_guest=True)
+def get_income_forecast_breakdown(dataset, month):
+    source = INCOME_FORECAST_DATASET_SOURCES.get(dataset)
+    rows = get_income_forecast_breakdown_rows(dataset, month)
+
+    return {
+        "doctype": source["doctype"] if source else None,
+        "description": source["description"] if source else None,
+        "rows": [
+            {
+                "document": row["document"],
+                "company": row["company"],
+                "due_date": row["due_date"],
+                "remaining_amount": f"{row['remaining_amount']:.0f}",
+                "installment_share": f"{row['installment_share'] * 100:.0f}",
+                "contribution": f"{row['contribution']:.0f}",
+            }
+            for row in rows
+        ]
+    }
 
 
 @frappe.whitelist(allow_guest=True)
@@ -2875,12 +3419,130 @@ def get_timesheet_data(start_date, end_date, type_returned="hours"):
         "datasets": []
     }
 
+    timesheet_unit = "hours" if type_returned == "hours" else "rand"
     for name, values in timesheet_map.items():
         data["datasets"].append({
             "type": "bar",
             "name": name,
+            "unit": timesheet_unit,
             "values": values
         })
+
+    return data
+
+
+@frappe.whitelist(allow_guest=True)
+def get_devops_hosting_cost_vs_revenue(start_date, end_date):
+    ranges = get_month_ranges(start_date, end_date)
+    chart_data = []
+
+    for start, end in ranges:
+        zar_rate = get_rates(end, "EUR")
+
+        purchase_sql = f"""
+            SELECT
+                COALESCE(SUM(
+                    CASE
+                        WHEN pi.company = 'Kartoza (Pty) Ltd' THEN pi.base_grand_total
+                        ELSE pi.base_grand_total * {zar_rate}
+                    END
+                ), 0) AS total_purchase_amount
+            FROM `tabPurchase Invoice` pi
+            LEFT JOIN `tabSupplier` ts ON ts.name = pi.supplier
+            WHERE pi.docstatus = 1
+            AND ts.supplier_group = 'Hosting'
+            AND pi.posting_date BETWEEN '{start}' AND '{end}'
+        """
+
+        sales_sql = f"""
+            SELECT
+                COALESCE(SUM(
+                    CASE
+                        WHEN ts.company = 'Kartoza (Pty) Ltd' THEN tsi.base_amount
+                        ELSE tsi.base_amount * {zar_rate}
+                    END
+                ), 0) AS total_sales_amount
+            FROM `tabSales Invoice Item` tsi
+            LEFT JOIN `tabSales Invoice` ts ON ts.name = tsi.parent
+            WHERE ts.status = 'Paid'
+            AND tsi.item_group IN ('Hosting', 'GeoHosting')
+            AND ts.posting_date BETWEEN '{start}' AND '{end}'
+        """
+
+        # Frappe Cloud hosting for our own site is billed by supplier
+        # 'Frappe ERPNext', but that supplier sits in the 'Accounting'
+        # supplier group, so it's not caught by the Hosting group filter above.
+        frappe_hosting_sql = f"""
+            SELECT
+                COALESCE(SUM(
+                    CASE
+                        WHEN pi.company = 'Kartoza (Pty) Ltd' THEN pi.base_grand_total
+                        ELSE pi.base_grand_total * {zar_rate}
+                    END
+                ), 0) AS total_purchase_amount
+            FROM `tabPurchase Invoice` pi
+            WHERE pi.docstatus = 1
+            AND pi.supplier = 'Frappe ERPNext'
+            AND pi.posting_date BETWEEN '{start}' AND '{end}'
+        """
+
+        purchase_total = frappe.db.sql(purchase_sql, as_dict=1, debug=0)[0]["total_purchase_amount"]
+        sales_total = frappe.db.sql(sales_sql, as_dict=1, debug=0)[0]["total_sales_amount"]
+        frappe_hosting_total = frappe.db.sql(frappe_hosting_sql, as_dict=1, debug=0)[0]["total_purchase_amount"]
+
+        month_label = get_month_label(start)
+
+        chart_data.append({
+            "month": month_label,
+            "purchase_total": f"{purchase_total:.0f}",
+            "sales_total": f"{sales_total:.0f}",
+            "frappe_hosting_total": f"{frappe_hosting_total:.0f}",
+        })
+
+    labels = [row["month"] for row in chart_data]
+
+    data = {
+        "title": "Devops (Hosting) Cost vs Revenue",
+        "labels": labels,
+        "isReverse": False,
+        "showTotal": False,
+        "shouldSplitLongLabels": False,
+        "isLegendReverse": False,
+        "element_id": "devops_hosting_cost_vs_revenue",
+        "help": """
+        <div style='font-size: 14px;text-align: left'>
+            <b>Displays Devops hosting cost vs revenue for each month:</b><br><br>
+            <ul style='margin-left: 1em;'>
+                <li><b>Purchase Cost:</b> Submitted Purchase Invoices for suppliers in the 'Hosting' supplier group.</li>
+                <li><b>Sales Revenue:</b> Paid Sales Invoices for items in the 'Hosting' or 'GeoHosting' item groups.</li>
+                <li><b>Frappe Hosting:</b> Submitted Purchase Invoices from supplier 'Frappe ERPNext' (Frappe Cloud hosting).</li>
+            </ul>
+            <span style='color: #888;'>Totals are summed for the period.</span>
+        </div>
+        """,
+        "total_cards": [],
+        "type": "single",
+        "datasets": [
+            {
+                "type": "bar",
+                "name": "Purchase Cost (Hosting Suppliers)",
+                "unit": "rand",
+                "values": [row["purchase_total"] for row in chart_data]
+            },
+            {
+                "type": "bar",
+                "name": "Sales Revenue (Hosting + GeoHosting Items)",
+                "unit": "rand",
+                "values": [row["sales_total"] for row in chart_data]
+            },
+            {
+                "type": "bar",
+                "name": "Frappe Hosting (Frappe ERPNext)",
+                "unit": "rand",
+                "values": [row["frappe_hosting_total"] for row in chart_data]
+            }
+        ]
+    }
 
     return data
 

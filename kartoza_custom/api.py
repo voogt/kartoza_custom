@@ -5,7 +5,7 @@ import frappe
 from frappe import whitelist
 from frappe import _
 from frappe.utils.global_search import search as default_search
-from frappe.utils import now_datetime, cint, escape_html
+from frappe.utils import now_datetime, cint, sbool, escape_html
 from frappe.model.naming import make_autoname
 from frappe.core.doctype.communication.email import make
 from frappe.rate_limiter import rate_limit
@@ -17,6 +17,65 @@ from frappe.utils.password import (
     update_password as set_user_password,
 )
 from webshop.webshop.variant_selector.item_variants_cache import ItemVariantsCacheManager
+
+
+DEFAULT_PAYMENT_TERMS_TEMPLATE = "Net 30"
+
+
+def _get_default_payment_terms_template(company: str = None) -> str:
+    """Return the Payment Terms Template to apply to storefront Quotations/Sales Orders.
+
+    Uses the template configured on the company's enabled Paystack Gateway Setting
+    when one is set, otherwise falls back to the site's 30-day Net Payment Terms
+    Template (created on first use so storefront checkout works even on sites where
+    Payment Terms Template has been made mandatory on Quotation).
+    """
+    from frappe_paystack.utils import resolve_payment_terms_template
+    configured_template = resolve_payment_terms_template(company)
+    if configured_template:
+        return configured_template
+
+    if frappe.db.exists("Payment Terms Template", DEFAULT_PAYMENT_TERMS_TEMPLATE):
+        return DEFAULT_PAYMENT_TERMS_TEMPLATE
+
+    template = frappe.get_doc({
+        "doctype": "Payment Terms Template",
+        "template_name": DEFAULT_PAYMENT_TERMS_TEMPLATE,
+        "terms": [{
+            "invoice_portion": 100,
+            "due_date_based_on": "Day(s) after invoice date",
+            "credit_days": 30,
+        }],
+    })
+    template.flags.ignore_permissions = True
+    template.insert()
+    return template.name
+
+
+def _set_default_payment_schedule(doc):
+    """Give a Quotation/Sales Order a payment schedule matching its Payment Terms Template.
+
+    ERPNext's own set_payment_schedule() would add a default row on save whenever
+    payment_schedule is empty, but only takes that path if no Payment Terms Template is set
+    on the customer/company. Resolving the template and building the schedule explicitly
+    keeps the storefront checkout schedule deterministic regardless of that configuration,
+    and satisfies sites where Payment Terms Template has been made mandatory.
+    """
+    from erpnext.controllers.accounts_controller import get_payment_terms
+
+    # set_payment_schedule() always resolves party_account_currency first, which performs a
+    # frappe.has_permission("Account", ...) check against the session user - not affected by
+    # doc.flags.ignore_permissions - and portal/website users never have Account permissions.
+    # Pre-seeding it (a real field on Sales Order, a plain attribute Document.get() will still
+    # read on Quotation) skips that lookup so storefront users don't hit a PermissionError.
+    if not doc.get("party_account_currency"):
+        doc.party_account_currency = frappe.get_cached_value(
+            "Company", doc.company, "default_currency"
+        )
+    doc.payment_terms_template = _get_default_payment_terms_template(doc.company)
+    doc.payment_schedule = []
+    for term in get_payment_terms(doc.payment_terms_template, doc.transaction_date, doc.grand_total, doc.base_grand_total):
+        doc.append("payment_schedule", term)
 
 
 def _build_frontend_password_reset_link(reset_link: str) -> str:
@@ -113,6 +172,39 @@ def confirm_password_reset(key: str, new_password: str) -> dict:
     frappe.db.commit()
 
     return _("Password updated successfully. You can now sign in with your new password.")
+
+
+# Role granted to every website/portal sign-up (see sign_up below, which reads
+# Portal Settings.default_role). Scoping the two_factor_auth flag to this role
+# - rather than the "All" role - keeps internal System Manager/desk logins
+# unaffected by the website's emailed verification-code requirement.
+WEBSITE_LOGIN_ROLE = "Customer"
+
+
+@frappe.whitelist(methods=["POST"])
+def set_two_factor_auth_enabled(enabled=True) -> dict:
+    """Turn Frappe's emailed two-factor login code on or off for website users.
+
+    Restricted to System Manager. Intended to be called once at container
+    startup by the kartoza-website deployment (see deployment/docker/entrypoint.sh),
+    driven by that environment's ENABLE_2FA setting, so each deployment
+    environment (prod/dev) controls enforcement without a manual System
+    Settings change.
+    """
+    frappe.only_for("System Manager")
+    enabled = 1 if sbool(enabled) else 0
+
+    frappe.db.set_single_value(
+        "System Settings",
+        {
+            "enable_two_factor_auth": enabled,
+            "two_factor_method": "Email",
+            "otp_issuer_name": "Kartoza",
+        },
+    )
+    frappe.db.set_value("Role", WEBSITE_LOGIN_ROLE, "two_factor_auth", enabled)
+
+    return {"enable_two_factor_auth": enabled}
 
 
 @frappe.whitelist(methods=['POST'])
@@ -284,7 +376,7 @@ def remove_from_cart(item_code):
 
     quotation.items = remaining
     quotation.flags.ignore_permissions = True
-    quotation.payment_schedule = []
+    _set_default_payment_schedule(quotation)
     quotation.save()
     return {'success': True, 'empty': False}
 
@@ -448,8 +540,8 @@ def save_billing_address(address_line1, city, country,
         quotation.taxes_and_charges = ''
 
     quotation.flags.ignore_permissions = True
-    quotation.payment_schedule = []
     quotation.run_method('calculate_taxes_and_totals')
+    _set_default_payment_schedule(quotation)
     quotation.save()
     frappe.db.commit()
 
@@ -573,6 +665,7 @@ def _enrol_user_in_moodle_courses(user, sales_order_name, first_name, last_name)
         success = response.get('enrollment_succesful', False)
         if not success:
             all_ok = False
+            print(f"Moodle registration failed for {user} in course {course['course_id']}: {response}", flush=True)
 
         log.append('table_details', {
             'name1': f"{first_name} {last_name}".strip(),
@@ -652,6 +745,7 @@ def enrol_in_moodle(sales_order, enrollees):
             success = response.get('enrollment_succesful', False)
             if not success:
                 all_ok = False
+                print(f"Moodle registration failed for {email} in course {course_id}: {response}", flush=True)
 
             log.append('table_details', {
                 'name1': f"{first_name} {last_name}".strip(),
@@ -715,7 +809,7 @@ def complete_checkout(paystack_reference, currency=None):
     quotation = _get_cart_quotation()
     quotation.company = company
     quotation.flags.ignore_permissions = True
-    quotation.payment_schedule = []
+    _set_default_payment_schedule(quotation)
     quotation.save()
 
     fresh_quotation = frappe.get_doc('Quotation', quotation.name)
@@ -724,9 +818,9 @@ def complete_checkout(paystack_reference, currency=None):
 
     so_dict = _make_sales_order(fresh_quotation.name, ignore_permissions=True)
     sales_order = frappe.get_doc(so_dict)
-    sales_order.payment_schedule = []
     sales_order.flags.ignore_permissions = True
     sales_order.flags.ignore_mandatory = True
+    _set_default_payment_schedule(sales_order)
     sales_order.insert()
     sales_order.submit()
 
@@ -757,7 +851,12 @@ def complete_checkout(paystack_reference, currency=None):
         invoice = make_sales_invoice(sales_order.name, ignore_permissions=True)
         invoice.flags.ignore_permissions = True
         invoice.submit()
-        frappe.db.set_value('Sales Invoice', invoice.name, 'status', 'Paid')
+        if settings.get('capture_payment_entries_automatically'):
+            frappe.db.set_value('Sales Invoice', invoice.name, 'status', 'Paid')
+        else:
+            # Funds are still held by Paystack; leave the invoice Unpaid until a
+            # Payment Entry is created manually once the payout reaches the bank.
+            frappe.db.set_value('Sales Invoice', invoice.name, 'status', 'Unpaid')
         frappe.db.set_value('Sales Order', sales_order.name, 'status', 'Closed')
         frappe.db.set_value('Sales Order', sales_order.name, 'per_billed', 100)
         frappe.db.commit()
@@ -1120,7 +1219,7 @@ def self_register_free_course(item_code, email):
 def get_next_employee_number(company):
     company_abbr = "GEN"
     
-    if company == "Kartoza Lda":
+    if company == "Kartoza Unipessoal Lda":
         company_abbr = "LDA"
 
     # Fetch the last assigned number safely
