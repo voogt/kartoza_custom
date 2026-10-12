@@ -519,23 +519,31 @@ def save_billing_address(address_line1, city, country,
     if not quotation.shipping_address_name:
         quotation.shipping_address_name = address.name
 
-    # Apply 15% VAT for South African billing addresses; clear taxes for all others.
-    SA_TAX_TEMPLATE = 'South Africa Tax - K'
+    # Apply the tax template configured for this billing address's country
+    # on the Paystack Gateway Setting (Tax Country / Tax Template /
+    # Default Tax Template).
+    from frappe_paystack.utils import resolve_tax_template_for_country
+
+    company = (
+        quotation.company
+        or frappe.db.get_single_value('Webshop Settings', 'company'))
+    tax_template_name = resolve_tax_template_for_country(company, country)
+
     quotation.taxes = []
-    if country == 'South Africa':
-        if frappe.db.exists('Sales Taxes and Charges Template', SA_TAX_TEMPLATE):
-            tax_template = frappe.get_doc('Sales Taxes and Charges Template', SA_TAX_TEMPLATE)
-            for tax_row in tax_template.taxes:
-                quotation.append('taxes', {
-                    'charge_type': tax_row.charge_type,
-                    'account_head': tax_row.account_head,
-                    'rate': tax_row.rate,
-                    'description': tax_row.description or '',
-                    'cost_center': tax_row.cost_center or '',
-                })
-            quotation.taxes_and_charges = SA_TAX_TEMPLATE
-        else:
-            quotation.taxes_and_charges = ''
+    template_exists = tax_template_name and frappe.db.exists(
+        'Sales Taxes and Charges Template', tax_template_name)
+    if template_exists:
+        tax_template = frappe.get_doc(
+            'Sales Taxes and Charges Template', tax_template_name)
+        for tax_row in tax_template.taxes:
+            quotation.append('taxes', {
+                'charge_type': tax_row.charge_type,
+                'account_head': tax_row.account_head,
+                'rate': tax_row.rate,
+                'description': tax_row.description or '',
+                'cost_center': tax_row.cost_center or '',
+            })
+        quotation.taxes_and_charges = tax_template_name
     else:
         quotation.taxes_and_charges = ''
 
