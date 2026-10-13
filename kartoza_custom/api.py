@@ -484,6 +484,7 @@ def save_billing_address(address_line1, city, country,
         address.state = state or ''
         address.pincode = pincode or ''
         address.country = country
+        address.email_id = user
         # Ensure the Customer link exists on the address
         linked = any(
             lnk.link_doctype == party.doctype and lnk.link_name == party.name
@@ -504,6 +505,7 @@ def save_billing_address(address_line1, city, country,
             'state': state or '',
             'pincode': pincode or '',
             'country': country,
+            'email_id': user,
             'links': [{'link_doctype': party.doctype, 'link_name': party.name}],
         })
         address.flags.ignore_permissions = True
