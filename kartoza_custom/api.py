@@ -52,8 +52,15 @@ def _get_default_payment_terms_template(company: str = None) -> str:
     return template.name
 
 
+@frappe.whitelist()
+def get_storefront_payment_terms_template():
+    """Return the payment terms configured for the storefront's Paystack gateway."""
+    company = frappe.db.get_single_value("Webshop Settings", "company")
+    return _get_default_payment_terms_template(company)
+
+
 def _set_default_payment_schedule(doc):
-    """Give a Quotation/Sales Order a payment schedule matching its Payment Terms Template.
+    """Give a storefront transaction a payment schedule matching its Paystack terms.
 
     ERPNext's own set_payment_schedule() would add a default row on save whenever
     payment_schedule is empty, but only takes that path if no Payment Terms Template is set
@@ -74,7 +81,13 @@ def _set_default_payment_schedule(doc):
         )
     doc.payment_terms_template = _get_default_payment_terms_template(doc.company)
     doc.payment_schedule = []
-    for term in get_payment_terms(doc.payment_terms_template, doc.transaction_date, doc.grand_total, doc.base_grand_total):
+    payment_date = (
+        doc.get("transaction_date") or doc.get("posting_date") or doc.get("bill_date")
+    )
+    doc.ignore_default_payment_terms_template = 1
+    for term in get_payment_terms(
+        doc.payment_terms_template, payment_date, doc.grand_total, doc.base_grand_total
+    ):
         doc.append("payment_schedule", term)
 
 
@@ -860,6 +873,7 @@ def complete_checkout(paystack_reference, currency=None):
         from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice
         invoice = make_sales_invoice(sales_order.name, ignore_permissions=True)
         invoice.flags.ignore_permissions = True
+        _set_default_payment_schedule(invoice)
         invoice.submit()
         if settings.get('capture_payment_entries_automatically'):
             frappe.db.set_value('Sales Invoice', invoice.name, 'status', 'Paid')
