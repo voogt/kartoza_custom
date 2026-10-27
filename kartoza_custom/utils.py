@@ -85,6 +85,11 @@ def normalize_number(number):
         return '0' + number[2:]
     return number
 
+def clean_tax_payroll_number(tax_payroll_number):
+    if not tax_payroll_number:
+        return tax_payroll_number
+    return re.sub(r'\s+', '', str(tax_payroll_number))
+
 @frappe.whitelist()
 def update_exchange_rate_and_amount():
     """
@@ -330,7 +335,7 @@ def export_report_to_text(start_date, end_date, transaction_year):
                 `tabSalary Detail` tsd ON tss.name = tsd.parent
             WHERE 
                 tss.employee = te.employee 
-                AND tsd.salary_component IN ('3601 Taxable Income Basic', '3602 Non Taxable Income Basic', '3605 Taxable income Leave Paid Out')
+                AND tsd.salary_component IN ('3601 Taxable Income Basic', '3601 Taxable income back pay normal time', '3602 Non Taxable Income Basic', '3605 Taxable income Leave Paid Out')
                 AND tss.posting_date BETWEEN '{start}' AND '{end}'
             ) AS basic,
             -- Subquery for PAYE
@@ -423,16 +428,16 @@ def export_report_to_text(start_date, end_date, transaction_year):
             if _4102 > 0:
                 _3015 = "IRP5"
                 _3135 = normalize_number(_3135)
-                _3100 = employee["tax_payroll_number"]
+                _3100 = clean_tax_payroll_number(employee["tax_payroll_number"])
 
                 if not is_valid_sa_id(employee["id_number"]):
-                    _3100 = employee["custom_south_african_tax_number"]
+                    _3100 = clean_tax_payroll_number(employee["custom_south_african_tax_number"])
                     _3060 = clean_passport_number(employee["passport_number"])
             else:
                 _3015 = 'IT3(a)'
                 _4102 = 0
                 _3135 = f"00{_3135}"
-                _3100 = employee["custom_south_african_tax_number"]
+                _3100 = clean_tax_payroll_number(employee["custom_south_african_tax_number"])
 
             _3020 = 'A'
             _3025 = transaction_year
