@@ -1,0 +1,22 @@
+[
+ {
+  "course_link": "https://training.kartoza.com/course/view.php?id=16",
+  "docstatus": 0,
+  "doctype": "Moodle Course Settings",
+  "enrollment_key": "GISVolcano10@2024",
+  "item": "Grade 10 Map Skills: Mapping Tectonic Plates, Earthquakes and Volcanoes",
+  "modified": "2024-10-30 11:59:22.258793",
+  "name": "Grade 10 Map Skills: Mapping Tectonic Plates, Earthquakes and Volcanoes",
+  "zero_rated": 1
+ },
+ {
+  "course_link": "https://training.kartoza.com/course/view.php?id=9",
+  "docstatus": 0,
+  "doctype": "Moodle Course Settings",
+  "enrollment_key": "L3arn!ngG!S2024",
+  "item": "Grade 8 Map Skills: Provinces of South Africa",
+  "modified": "2024-10-30 11:58:55.000245",
+  "name": "Grade 8 Map Skills: Provinces of South Africa",
+  "zero_rated": 1
+ }
+]

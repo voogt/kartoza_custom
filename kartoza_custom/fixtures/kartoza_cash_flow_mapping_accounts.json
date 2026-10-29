@@ -1,0 +1,562 @@
+[
+ {
+  "account": "1610 - Fixed Assets : Equipment - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:37:33.113710",
+  "name": "b9kkl9c4bh",
+  "parent": "Purchase of fixed Assets",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "5220 - Gain/Loss on Asset Disposal - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2024-12-02 09:11:05.310107",
+  "name": "b9qtj4989c",
+  "parent": "Proceeds from Sale of fixed Assets",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "2608 - Taxation : Balance Sheet - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2024-12-02 09:12:21.938998",
+  "name": "ba3pj71b9a",
+  "parent": "Tax Paid",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "4303 - Interest Received - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2025-10-28 18:20:39.644183",
+  "name": "5ook1cvr5f",
+  "parent": "Investment Income",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "2100 - Accounts Payable - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:38:17.516901",
+  "name": "bb4kvshiho",
+  "parent": "Increase (decrease) in trade and other payables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "5300 - Income Tax - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2024-12-02 09:13:41.541694",
+  "name": "bbbn9otd78",
+  "parent": "Income Tax Recognised in Profit and Loss",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "2606 - Dividends Payable - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2024-12-02 09:14:03.471734",
+  "name": "bbii1jabbl",
+  "parent": "Dividends Paid",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "5227 - Amortisation - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-04-20 09:16:30.517549",
+  "name": "bbq94lnch5",
+  "parent": "Depreciation and amortisation",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1301 - Debtors - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:37:27.142934",
+  "name": "bc4qke5jt5",
+  "parent": "Decrease (increase) in trade and other receivables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1600 - Loan - Tim Sutton - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2024-12-02 09:15:28.298683",
+  "name": "bcd33rfvpo",
+  "parent": "Advance from loan from shareholder",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "5226 - Amortisation - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:29:11.963918",
+  "name": "c21fa9l3rq",
+  "parent": "Depreciation and amortisation - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "4303 - Interest Received - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:29:33.597952",
+  "name": "9287gsopqs",
+  "parent": "Investment Income - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1600 - Loan - Tim Sutton - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:30:00.920157",
+  "name": "22gp7kcnj7",
+  "parent": "Advance from loan from shareholder - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1301 - Debtors - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:31:15.087791",
+  "name": "d37uao7rka",
+  "parent": "Decrease (increase) in trade and other receivables - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "2606 - Dividends Payable - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:31:48.124662",
+  "name": "a3i9mmhkrr",
+  "parent": "Dividends Paid - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "5300 - Income Tax - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:32:08.849033",
+  "name": "e3oo6j9ede",
+  "parent": "Income Tax Recognised in Profit and Loss - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "2100 - Fornecedores / Trade Creditors - Accounts Payable - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:33:49.464536",
+  "name": "44o6u0hh0j",
+  "parent": "Increase (decrease) in trade and other payables - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "5300 - Income Tax - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:34:37.880558",
+  "name": "157ac84oso",
+  "parent": "Tax Paid - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "5219 - Gain/Loss on Asset Disposal - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:35:04.163919",
+  "name": "a5fhgtobtb",
+  "parent": "Proceeds from Sale of fixed Assets - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1607 - Fixed Assets : Equipment - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:36:41.828582",
+  "name": "b6e2ck793j",
+  "parent": "Purchase of fixed Assets - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1608 - Fixed Assets : Furniture and Fittings - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:37:33.113710",
+  "name": "b9kkbv29br",
+  "parent": "Purchase of fixed Assets",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "Trade Payables - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:38:17.516901",
+  "name": "bb4ksmksep",
+  "parent": "Increase (decrease) in trade and other payables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "3009 - Dividends Declared - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2024-12-02 09:14:03.471734",
+  "name": "bbiie22raf",
+  "parent": "Dividends Paid",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "5224 - Depreciation : Computer equipment - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-04-20 09:16:30.517549",
+  "name": "bbq9ckjld3",
+  "parent": "Depreciation and amortisation",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1302 - Debtors USD - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:37:27.142934",
+  "name": "bc4r0d4o5q",
+  "parent": "Decrease (increase) in trade and other receivables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1612 - Loan - Gavin Fleming - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2024-12-02 09:15:28.298683",
+  "name": "bcd34f753k",
+  "parent": "Advance from loan from shareholder",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1604 - Accumulated Depreciation : Computer Equipment - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:29:11.963918",
+  "name": "c21fsp5de9",
+  "parent": "Depreciation and amortisation - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1612 - Loan - Gavin Fleming - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:30:00.920157",
+  "name": "22gplg3m2f",
+  "parent": "Advance from loan from shareholder - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1503 - Staff Loans - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:31:15.087791",
+  "name": "d37up77296",
+  "parent": "Decrease (increase) in trade and other receivables - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "3009 - Dividends Declared - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:31:48.124662",
+  "name": "a3i966dedo",
+  "parent": "Dividends Paid - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1504 - Trade Payables - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:33:49.464536",
+  "name": "44o6fnd14u",
+  "parent": "Increase (decrease) in trade and other payables - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1605 - Fixed Assets : Furniture and Fittings - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:36:41.828582",
+  "name": "b6e2j658f8",
+  "parent": "Purchase of fixed Assets - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1601 - Asset Linfiniti - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:37:33.113710",
+  "name": "b9kk624069",
+  "parent": "Purchase of fixed Assets",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "2604 - VAT Payable - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:38:17.516901",
+  "name": "bb4kqovbs7",
+  "parent": "Increase (decrease) in trade and other payables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "5225 - Depreciation : Furniture and fittings - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-04-20 09:16:30.517549",
+  "name": "bbq920t9n7",
+  "parent": "Depreciation and amortisation",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1303 - Debtors EURO - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:37:27.142934",
+  "name": "bc4r1n6ldt",
+  "parent": "Decrease (increase) in trade and other receivables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1606 - Accumulated Depreciation : Furniture and Fittings - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:29:11.963918",
+  "name": "c21fr0skp6",
+  "parent": "Depreciation and amortisation - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "2604 - VAT Payable - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:33:49.464536",
+  "name": "44o6msos92",
+  "parent": "Increase (decrease) in trade and other payables - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1603 - Computer Equipment at Cost - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:36:41.828582",
+  "name": "b6e2kts4tv",
+  "parent": "Purchase of fixed Assets - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1606 - Computer Equipment at Cost - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:37:33.113710",
+  "name": "16u39tt4em",
+  "parent": "Purchase of fixed Assets",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "2101 - Creditors - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:38:17.516901",
+  "name": "bb4k7tt84j",
+  "parent": "Increase (decrease) in trade and other payables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1304 - Debtors CAD - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:37:27.142934",
+  "name": "bc4rj6vifm",
+  "parent": "Decrease (increase) in trade and other receivables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "5226 - Amortisation - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:29:11.963918",
+  "name": "c21fku35o0",
+  "parent": "Depreciation and amortisation - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "2101 - Creditors - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:33:49.464536",
+  "name": "44o6a3epvo",
+  "parent": "Increase (decrease) in trade and other payables - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "2102 - Creditors USD - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:38:17.516901",
+  "name": "bb4kdvmgem",
+  "parent": "Increase (decrease) in trade and other payables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1613 - Loan - Marike Kruger - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:37:27.142934",
+  "name": "bc4rq7uigq",
+  "parent": "Decrease (increase) in trade and other receivables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "2602 - Salaries Payable - KE",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-02-04 08:33:49.464536",
+  "name": "44o61bk57f",
+  "parent": "Increase (decrease) in trade and other payables - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "2103 - Creditors EURO - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:38:17.516901",
+  "name": "bb4kutodqo",
+  "parent": "Increase (decrease) in trade and other payables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1503 - Staff Loans - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:37:27.142934",
+  "name": "bc4ra54hhr",
+  "parent": "Decrease (increase) in trade and other receivables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "2105 - Creditors CAD - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:38:17.516901",
+  "name": "bb4kuts00u",
+  "parent": "Increase (decrease) in trade and other payables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "1305 - Debtors GBP - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:37:27.142934",
+  "name": "0b47ga6aab",
+  "parent": "Decrease (increase) in trade and other receivables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "2602 - Salaries Payable - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:38:17.516901",
+  "name": "bb4k258pop",
+  "parent": "Increase (decrease) in trade and other payables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "2609 - Suspense : Journal - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:38:17.516901",
+  "name": "bb4kh4lsh9",
+  "parent": "Increase (decrease) in trade and other payables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "2104 - Creditors GBP - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:38:17.516901",
+  "name": "bb4k77uq9m",
+  "parent": "Increase (decrease) in trade and other payables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "2603 - Provision PAYE/UIF/SDL - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:38:17.516901",
+  "name": "bb4k0vrm4r",
+  "parent": "Increase (decrease) in trade and other payables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ },
+ {
+  "account": "Sundry supplier - Rental - K",
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Accounts",
+  "modified": "2026-08-14 08:38:17.516901",
+  "name": "0bjvmu89t5",
+  "parent": "Increase (decrease) in trade and other payables",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapping"
+ }
+]

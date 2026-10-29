@@ -35,7 +35,7 @@ web_include_js = [
 # page_js = {"page" : "public/js/file.js"}
 
 # include js in doctype views
-# doctype_js = {"Sales Order" : f"public/js/sales_order_override.js?v={datetime.now()}"}
+doctype_js = {"Email Account": f"public/js/email_account.js?v={datetime.now()}"}
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
@@ -285,6 +285,10 @@ fixtures = [
 		"total_consumed_material_cost",
 		"gross_margin",
 	]]]
+   },
+	{
+	"doctype": "Property Setter",
+	"filters": [["doc_type", "=", "Email Account"], ["field_name", "=", "service"]]
    }
 ]
 

@@ -1,0 +1,29 @@
+[
+ {
+  "docstatus": 0,
+  "doctype": "EasyFile txt generator",
+  "end_date": "2025-02-28",
+  "modified": "2025-03-17 08:30:38.854926",
+  "name": "2024-2025",
+  "start_date": "2024-03-01",
+  "transaction_year": 2025
+ },
+ {
+  "docstatus": 0,
+  "doctype": "EasyFile txt generator",
+  "end_date": "2025-08-31",
+  "modified": "2025-09-30 09:29:36.213579",
+  "name": "March 2025 - August 2025",
+  "start_date": "2025-03-01",
+  "transaction_year": 2026
+ },
+ {
+  "docstatus": 0,
+  "doctype": "EasyFile txt generator",
+  "end_date": "2026-02-28",
+  "modified": "2026-04-15 15:36:15.322393",
+  "name": "March 2025 - Feb 2026",
+  "start_date": "2025-03-01",
+  "transaction_year": 2026
+ }
+]

@@ -1,0 +1,35 @@
+[
+ {
+  "comment": "Gavin and Tim dont log their time all the time - Gavin billable. Tim time and material work",
+  "commented_by": "marike@kartoza.com",
+  "docstatus": 0,
+  "doctype": "Dashboard Table Comments",
+  "end_date": "2025-11-30",
+  "modified": "2025-12-09 11:21:31.863733",
+  "name": "d98m6k3fks",
+  "start_date": "2025-09-01",
+  "table_id": "billable_hours"
+ },
+ {
+  "comment": "Orderbook = R7.6m left, R5m down from usual",
+  "commented_by": "marike@kartoza.com",
+  "docstatus": 0,
+  "doctype": "Dashboard Table Comments",
+  "end_date": "2025-11-30",
+  "modified": "2025-12-09 11:42:18.177593",
+  "name": "ale5976smr",
+  "start_date": "2025-09-01",
+  "table_id": "open_sales_orders"
+ },
+ {
+  "comment": "Realisation (for projects that are closed in the month , invoicable hours / billable hours) \nChanged to \nRealisation (for projects that are closed in the month, Billed / costing / Profit)",
+  "commented_by": "marike@kartoza.com",
+  "docstatus": 0,
+  "doctype": "Dashboard Table Comments",
+  "end_date": "2025-11-30",
+  "modified": "2025-12-10 08:54:44.781136",
+  "name": "av0favtbd0",
+  "start_date": "2025-09-01",
+  "table_id": "projects"
+ }
+]

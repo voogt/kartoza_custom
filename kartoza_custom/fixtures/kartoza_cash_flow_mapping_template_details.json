@@ -1,0 +1,202 @@
+[
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Dividends Paid",
+  "modified": "2025-12-05 08:33:22.095124",
+  "name": "bd606b82pp",
+  "parent": "Operating Activities",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Purchase of fixed Assets",
+  "modified": "2025-12-05 08:33:30.545138",
+  "name": "bdomqdokes",
+  "parent": "Investing Activities",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Advance from loan from shareholder",
+  "modified": "2025-12-05 08:33:38.702034",
+  "name": "bdflua9guf",
+  "parent": "Financing Activities",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Advance from loan from shareholder - KE",
+  "modified": "2026-02-04 08:38:03.449005",
+  "name": "377ihtja3d",
+  "parent": "Financing Activities - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Purchase of fixed Assets - KE",
+  "modified": "2026-02-04 08:38:26.290887",
+  "name": "87em5hrmp5",
+  "parent": "Investing Activities - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Dividends Paid - KE",
+  "modified": "2026-02-04 08:41:51.756486",
+  "name": "67u2dbg4ig",
+  "parent": "Operating Activities - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Investment Income",
+  "modified": "2025-12-05 08:33:22.095124",
+  "name": "bda8cjuh91",
+  "parent": "Operating Activities",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Proceeds from Sale of fixed Assets",
+  "modified": "2025-12-05 08:33:30.545138",
+  "name": "bdomq861o8",
+  "parent": "Investing Activities",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Proceeds from Sale of fixed Assets - KE",
+  "modified": "2026-02-04 08:38:26.290887",
+  "name": "87embudgkq",
+  "parent": "Investing Activities - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Investment Income - KE",
+  "modified": "2026-02-04 08:41:51.756486",
+  "name": "67u2en2jr4",
+  "parent": "Operating Activities - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Increase (decrease) in trade and other payables",
+  "modified": "2025-12-05 08:33:22.095124",
+  "name": "bd60pif1je",
+  "parent": "Operating Activities",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Increase (decrease) in trade and other payables - KE",
+  "modified": "2026-02-04 08:41:51.756486",
+  "name": "67u2h1a372",
+  "parent": "Operating Activities - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Decrease (increase) in trade and other receivables",
+  "modified": "2025-12-05 08:33:22.095124",
+  "name": "bd606i1uj7",
+  "parent": "Operating Activities",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Decrease (increase) in trade and other receivables - KE",
+  "modified": "2026-02-04 08:41:51.756486",
+  "name": "67u2tg4msa",
+  "parent": "Operating Activities - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Depreciation and amortisation",
+  "modified": "2025-12-05 08:33:22.095124",
+  "name": "bd60d5n0v6",
+  "parent": "Operating Activities",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Depreciation and amortisation - KE",
+  "modified": "2026-02-04 08:41:51.756486",
+  "name": "67u2lscsqr",
+  "parent": "Operating Activities - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Income Tax Recognised in Profit and Loss",
+  "modified": "2025-12-05 08:33:22.095124",
+  "name": "bd60722f52",
+  "parent": "Operating Activities",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Income Tax Recognised in Profit and Loss - KE",
+  "modified": "2026-02-04 08:41:51.756486",
+  "name": "67u266fkhh",
+  "parent": "Operating Activities - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Tax Paid",
+  "modified": "2025-12-05 08:33:22.095124",
+  "name": "bd607au50n",
+  "parent": "Operating Activities",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Kartoza Cash Flow Mapping Template Details",
+  "mapping": "Tax Paid - KE",
+  "modified": "2026-02-04 08:41:51.756486",
+  "name": "67u22s7o15",
+  "parent": "Operating Activities - KE",
+  "parentfield": "accounts",
+  "parenttype": "Kartoza Cash Flow Mapper"
+ }
+]
