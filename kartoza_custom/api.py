@@ -686,6 +686,7 @@ def _enrol_user_in_moodle_courses(user, sales_order_name, first_name, last_name)
         )
 
         success = response.get('enrollment_succesful', False)
+        error = response.get('error')
         if not success:
             all_ok = False
             print(f"Moodle registration failed for {user} in course {course['course_id']}: {response}", flush=True)
@@ -700,6 +701,7 @@ def _enrol_user_in_moodle_courses(user, sales_order_name, first_name, last_name)
             'item_name': course['item_name'],
             'course_id': course['course_id'],
             'enrolled': success,
+            'error': error,
         })
 
     log.save(ignore_permissions=True)
@@ -766,6 +768,7 @@ def enrol_in_moodle(sales_order, enrollees):
 
             response = register_user_and_enrol(moodle_url, token, email, first_name, last_name, course_id)
             success = response.get('enrollment_succesful', False)
+            error = response.get('error')
             if not success:
                 all_ok = False
                 print(f"Moodle registration failed for {email} in course {course_id}: {response}", flush=True)
@@ -779,7 +782,7 @@ def enrol_in_moodle(sales_order, enrollees):
             results.append({'item_code': item_code, 'item_name': item_name,
                             'first_name': first_name, 'last_name': last_name,
                             'email': email, 'enrolled': success,
-                            'course_id': course_id})
+                            'course_id': course_id, 'error': error})
 
         except Exception as e:
             all_ok = False

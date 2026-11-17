@@ -249,6 +249,17 @@ def export_report_to_text(start_date, end_date, transaction_year):
                     AND tsd.salary_component = '3602 Reimbursement Purchases'
                     AND tss.posting_date BETWEEN '{start}' AND '{end}'
             ) AS 3602_Reimbursement_Purchases,
+            -- Subquery for non taxabale commission
+            (SELECT 
+                COALESCE(SUM(tsd.amount), 0)
+                FROM `tabSalary Slip` tss
+                INNER JOIN `tabSalary Detail` tsd ON tss.name = tsd.parent
+                WHERE 
+                    tss.employee = te.employee 
+                    AND tsd.parentfield = 'earnings' 
+                    AND tsd.salary_component = '3652 Non-Taxable Commission'
+                    AND tss.posting_date BETWEEN '{start}' AND '{end}'
+            ) AS 3652_Non_Taxable_Commission,
             -- Subquery for backpay
             (SELECT 
                 COALESCE(SUM(tsd.amount), 0)
@@ -514,6 +525,7 @@ def export_report_to_text(start_date, end_date, transaction_year):
             _3696 = _3602_reimbursement_purchases + _3703  + _3714
             _3699 = round(float(employee["total_taxable_earnings"]))
             _3651 = round(float(employee['3651_Non_Taxable_Backpay']))
+            _3652 = employee.get("3652_Non_Taxable_Commission", 0)
 
             _4150 = '05'
         
@@ -568,6 +580,10 @@ def export_report_to_text(start_date, end_date, transaction_year):
                     4582,round(_4582)
                 ])
 
+            if _3652 > 0:
+                output_lines.append([
+                    3652,_3652
+                ])
             
             if _4102 == 0:
                 if _3075 == "ZAF":
