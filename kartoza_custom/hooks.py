@@ -202,6 +202,7 @@ override_whitelisted_methods = {
 # Only check for SQL injection on every request, but check for form spam only on write (data-modifying) requests
 before_request = [
     "kartoza_custom.monkey_patches.employee_reminders.apply_monkey_patches",
+    "kartoza_custom.monkey_patches.permissions.apply_monkey_patches",
     "kartoza_custom.security_hooks.check_sql_injection",
     "kartoza_custom.security_hooks.check_form_spam"
 ]
