@@ -282,6 +282,240 @@ def change_email(new_email, current_password):
     return {'new_email': new_email}
 
 
+@frappe.whitelist()
+def get_profile():
+    """Return the logged-in user's phone, company, and billing addresses for the account page."""
+    from frappe.contacts.doctype.address.address import get_address_display
+    from frappe.contacts.doctype.contact.contact import get_contact_name
+    from webshop.webshop.shopping_cart.cart import get_party
+
+    user = frappe.session.user
+    if user == 'Guest':
+        frappe.throw(_("Please login to view your profile."), frappe.PermissionError)
+
+    party = get_party()
+    if not party:
+        frappe.throw(_("Could not find your customer profile. Please contact support."))
+
+    phone = ''
+    mobile_no = ''
+    first_name = ''
+    last_name = ''
+    contact_name = get_contact_name(user)
+    if contact_name:
+        contact = frappe.get_doc('Contact', contact_name)
+        phone = contact.phone or ''
+        mobile_no = contact.mobile_no or ''
+        first_name = contact.first_name or ''
+        last_name = contact.last_name or ''
+
+    billing_addresses = []
+    addr_links = frappe.get_all(
+        'Dynamic Link',
+        filters={'link_doctype': party.doctype, 'link_name': party.name, 'parenttype': 'Address'},
+        fields=['parent'],
+    )
+    if addr_links:
+        address_names = [a.parent for a in addr_links]
+        addrs = frappe.get_all(
+            'Address',
+            filters={'name': ['in', address_names], 'address_type': 'Billing'},
+            fields=['name', 'address_title', 'address_line1', 'address_line2',
+                    'city', 'state', 'pincode', 'country'],
+        )
+        for addr in addrs:
+            addr_doc = frappe.get_doc('Address', addr['name'])
+            addr['display'] = get_address_display(addr_doc.as_dict())
+            billing_addresses.append(addr)
+
+    return {
+        'email': user,
+        'first_name': first_name,
+        'last_name': last_name,
+        'customer_name': party.customer_name or '',
+        'customer_type': party.customer_type or 'Individual',
+        'phone': phone,
+        'mobile_no': mobile_no,
+        'billing_addresses': billing_addresses,
+    }
+
+
+def _set_contact_phone(contact, is_primary_field, value):
+    """Set (or clear) the phone_nos row that Contact.phone/mobile_no derive their value from.
+
+    See Contact.validate -> set_primary(): the scalar phone/mobile_no fields are recomputed
+    from whichever phone_nos row has is_primary_phone/is_primary_mobile_no set, so that's
+    the row this needs to update rather than the scalar field itself.
+    """
+    existing_primary = next((p for p in contact.phone_nos if p.get(is_primary_field)), None)
+    if not value:
+        if existing_primary:
+            contact.phone_nos.remove(existing_primary)
+        return
+
+    row = next((p for p in contact.phone_nos if p.phone == value), None)
+    if not row:
+        row = contact.append('phone_nos', {'phone': value})
+    for p in contact.phone_nos:
+        if p is not row:
+            p.set(is_primary_field, 0)
+    row.set(is_primary_field, 1)
+
+
+@frappe.whitelist(methods=['POST'])
+def update_profile(first_name='', last_name='', mobile_no='', phone='', company_name=''):
+    """Update the logged-in user's name, phone number, and company name.
+
+    Writes to the user's linked Contact (name/phone/mobile), User (name — this is the
+    login identity whose full_name drives the "fullName" shown in the nav), and Customer
+    (company name/type). Unlike webshop's update_party(), this has no cart/quotation side
+    effects — it's for the account page, not checkout.
+    """
+    from frappe.contacts.doctype.contact.contact import get_contact_name
+    from webshop.webshop.shopping_cart.cart import get_party
+
+    user = frappe.session.user
+    if user == 'Guest':
+        frappe.throw(_("Please login to update your profile."), frappe.PermissionError)
+
+    first_name = (first_name or '').strip()
+    last_name = (last_name or '').strip()
+    mobile_no = (mobile_no or '').strip()
+    phone = (phone or '').strip()
+    company_name = (company_name or '').strip()
+
+    # first_name is mandatory on both Contact and User, so it can be changed but not
+    # cleared via this endpoint — last_name has no such restriction.
+    if 'first_name' in frappe.form_dict and not first_name:
+        frappe.throw(_("First name is required."))
+
+    party = get_party()
+    if not party:
+        frappe.throw(_("Could not find your customer profile. Please contact support."))
+
+    contact_name = get_contact_name(user)
+    if not contact_name:
+        frappe.throw(_("Could not find your contact details. Please contact support."))
+
+    contact = frappe.get_doc('Contact', contact_name)
+    # Contact.phone/mobile_no are derived from the phone_nos child table (see
+    # Contact.validate -> set_primary) — setting them directly gets silently
+    # overwritten on save, so the primary row in phone_nos must be set instead.
+    _set_contact_phone(contact, 'is_primary_phone', phone)
+    _set_contact_phone(contact, 'is_primary_mobile_no', mobile_no)
+    if first_name:
+        contact.first_name = first_name
+        contact.last_name = last_name or None
+    if company_name:
+        contact.company_name = company_name
+    contact.flags.ignore_permissions = True
+    contact.save()
+
+    # Keep the User doc (the login identity) in sync too. User.on_update() also does this
+    # via a background job, but that runs after this request's response is already sent,
+    # so it's updated here directly to avoid a stale full_name until the job catches up.
+    full_name = frappe.db.get_value('User', user, 'full_name')
+    if first_name:
+        user_doc = frappe.get_doc('User', user)
+        user_doc.first_name = first_name
+        user_doc.last_name = last_name or ''
+        user_doc.flags.ignore_permissions = True
+        user_doc.save()
+        full_name = user_doc.full_name
+
+    customer = frappe.get_doc(party.doctype, party.name)
+    if company_name:
+        customer.customer_name = company_name
+        customer.customer_type = 'Company'
+    customer.flags.ignore_permissions = True
+    customer.save()
+
+    frappe.db.commit()
+
+    return {
+        'first_name': contact.first_name,
+        'last_name': contact.last_name or '',
+        'full_name': full_name,
+        'mobile_no': contact.mobile_no,
+        'phone': contact.phone,
+        'customer_name': customer.customer_name,
+        'customer_type': customer.customer_type,
+    }
+
+
+@frappe.whitelist(methods=['POST'])
+def save_profile_address(address_line1, city, country,
+                          address_line2='', state='', pincode='',
+                          address_name=None):
+    """Create or update a billing Address linked to the logged-in user's Customer.
+
+    Unlike save_billing_address(), this has no cart/quotation side effects — it's for
+    the account page's address book, not checkout.
+    """
+    from frappe.contacts.doctype.address.address import get_address_display
+    from webshop.webshop.shopping_cart.cart import get_party
+
+    user = frappe.session.user
+    if user == 'Guest':
+        frappe.throw(_("Please login to save an address."), frappe.PermissionError)
+
+    address_line1 = (address_line1 or '').strip()
+    city = (city or '').strip()
+    country = (country or '').strip()
+    if not address_line1 or not city or not country:
+        frappe.throw(_("Address Line 1, City, and Country are required."))
+
+    party = get_party()
+    if not party:
+        frappe.throw(_("Could not find your customer profile. Please contact support."))
+
+    address_name = (address_name or '').strip() or None
+
+    if address_name and frappe.db.exists('Address', address_name):
+        address = frappe.get_doc('Address', address_name)
+        # Confirm this address actually belongs to the logged-in user's Customer, so one
+        # user can't overwrite another's address by guessing/reusing its document name.
+        owned = any(
+            lnk.link_doctype == party.doctype and lnk.link_name == party.name
+            for lnk in address.get('links', [])
+        )
+        if not owned:
+            frappe.throw(_("Address not found."), frappe.PermissionError)
+        address.address_line1 = address_line1
+        address.address_line2 = address_line2 or ''
+        address.city = city
+        address.state = state or ''
+        address.pincode = pincode or ''
+        address.country = country
+        address.email_id = user
+        address.flags.ignore_permissions = True
+        address.save()
+    else:
+        address = frappe.get_doc({
+            'doctype': 'Address',
+            'address_title': getattr(party, 'customer_name', None) or party.name,
+            'address_type': 'Billing',
+            'address_line1': address_line1,
+            'address_line2': address_line2 or '',
+            'city': city,
+            'state': state or '',
+            'pincode': pincode or '',
+            'country': country,
+            'email_id': user,
+            'links': [{'link_doctype': party.doctype, 'link_name': party.name}],
+        })
+        address.flags.ignore_permissions = True
+        address.insert()
+
+    frappe.db.commit()
+
+    address_doc = frappe.get_doc('Address', address.name)
+    return {
+        'address_name': address.name,
+        'address_display': get_address_display(address_doc.as_dict()),
+    }
+
+
 @frappe.whitelist(allow_guest=True)
 def get_latest_quotation_items():
     # Fetch the latest Quotation for the current user (customer)
@@ -537,7 +771,7 @@ def save_billing_address(address_line1, city, country,
     # Apply the tax template configured for this billing address's country
     # on the Paystack Gateway Setting (Tax Country / Tax Template /
     # Default Tax Template).
-    from frappe_paystack.utils import resolve_tax_template_for_country
+    from frappe_paystack.utils import resolve_tax_template_for_country, resolve_tax_category_for_country
 
     company = (
         quotation.company
@@ -561,6 +795,15 @@ def save_billing_address(address_line1, city, country,
         quotation.taxes_and_charges = tax_template_name
     else:
         quotation.taxes_and_charges = ''
+
+    # Tax Category on the document itself (e.g. Export/Zero-Rated), separate
+    # from which Sales Taxes and Charges Template above was applied.
+    tax_category_name = resolve_tax_category_for_country(company, country)
+    quotation.tax_category = (
+        tax_category_name
+        if tax_category_name and frappe.db.exists('Tax Category', tax_category_name)
+        else ''
+    )
 
     quotation.flags.ignore_permissions = True
     quotation.run_method('calculate_taxes_and_totals')
