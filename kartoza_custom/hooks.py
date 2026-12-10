@@ -276,6 +276,10 @@ fixtures = [
 	]]]
    },
 	{
+	"doctype": "Custom Field",
+	"filters": [["dt", "=", "Cost Center"], ["fieldname", "=", "custom_show_parent_on_dashboard"]]
+   },
+	{
 	"doctype": "Property Setter",
 	"filters": [["doc_type", "=", "Project"], ["field_name", "in", [
 		"total_costing_amount",

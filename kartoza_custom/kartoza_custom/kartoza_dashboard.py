@@ -647,6 +647,26 @@ def get_cost_profit_center_data(start_date, end_date, type_center):
     chart_data = []
     total_cost_center = 0
 
+    cost_center_data = frappe.db.sql(f"""
+        SELECT
+           tcc.name as `cost_center`
+        FROM  `tabCost Center` tcc
+        WHERE
+          tcc.custom_cost_center_type = '{type_center}'
+        ORDER BY
+            tcc.name
+    """, as_dict=1, debug=0)
+
+    # Full tree is needed so that group cost centers flagged with
+    # `custom_show_parent_on_dashboard` can be resolved to their leaf
+    # descendants, since transactions are only ever booked against leaf
+    # cost centers.
+    cost_center_tree = frappe.db.sql("""
+        SELECT name, lft, rgt, is_group, custom_show_parent_on_dashboard
+        FROM `tabCost Center`
+    """, as_dict=1, debug=0)
+    cost_center_tree_map = {row['name']: row for row in cost_center_tree}
+
     for start, end in ranges:
         zar_rate = get_rates(end, "EUR")
 
@@ -688,27 +708,35 @@ def get_cost_profit_center_data(start_date, end_date, type_center):
             'sales_invoices': {item['cost_center']: item['total_billed_amount'] for item in sales_invoice_data},
         }
 
-        cost_center_data = frappe.db.sql(f"""
-            SELECT
-               tcc.name as `cost_center`
-            FROM  `tabCost Center` tcc
-            WHERE
-              tcc.custom_cost_center_type = '{type_center}'
-            ORDER BY
-                tcc.name
-        """, as_dict=1, debug=0)
-
         cost_center_array = []
 
-        for dict in cost_center_data:
-            
-            total_costing_amount = data_map['timesheet_costing'].get(dict['cost_center'], 0)
-            total_billed_amount = data_map['sales_invoices'].get(dict['cost_center'], 0)
+        for row in cost_center_data:
+            tree_row = cost_center_tree_map.get(row['cost_center'])
+
+            if tree_row and tree_row['is_group']:
+                # Only groups flagged with `custom_show_parent_on_dashboard`
+                # are rolled up and shown. Other group cost centers are
+                # skipped so their leaf descendants are not double counted
+                # in the chart.
+                if not tree_row['custom_show_parent_on_dashboard']:
+                    continue
+
+                cost_center_names = [
+                    name for name, info in cost_center_tree_map.items()
+                    if info['lft'] >= tree_row['lft'] and info['rgt'] <= tree_row['rgt']
+                ]
+            else:
+                cost_center_names = [row['cost_center']]
+
+            total_costing_amount = sum(
+                data_map['timesheet_costing'].get(name, 0) for name in cost_center_names)
+            total_billed_amount = sum(
+                data_map['sales_invoices'].get(name, 0) for name in cost_center_names)
             profit_loss = total_billed_amount - total_costing_amount
 
             total_cost_center += profit_loss
             cost_center_array.append({
-                'cost_center': dict['cost_center'],
+                'cost_center': row['cost_center'],
                 'profit_loss': f"{profit_loss:.0f}",
             })
 
