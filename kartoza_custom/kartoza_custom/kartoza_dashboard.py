@@ -2329,6 +2329,46 @@ def get_sales_analytics_customers_lda(start_date, end_date):
 
     return data
 
+# Account names (matches `tabAccount`.account_name, company suffix excluded)
+# whose net movement makes up the "Overhead Fixed Cost" series of the
+# "Overhead Cost Pty" chart. Shared with get_overhead_fixed_cost_breakdown
+# so the chart total and its breakdown modal can never drift apart.
+OVERHEAD_FIXED_ACCOUNTS_PTY = (
+    '5102 - Foreign Exchange Differencee on Salaries',
+    '5104 - Sub-Contrator',
+    '5112 - Domain Registration',
+    '5115 - Hosting as Cost of Sales',
+    '5117 - Salaries & Wages Non-Admin Staff',
+    '5118 - Insurance as Cost of Sales',
+    '5208 - Accounting Fees',
+    '5232 - Insurance as an Expense',
+    '5245 - Rent Paid',
+    '5247 - Salaries & Wages Admin Staff',
+    '5250 - Directors remuneration'
+)
+
+# Account names (matches `tabAccount`.account_name, company suffix excluded)
+# whose net movement makes up the "Overhead Variable Cost" series of the
+# "Overhead Cost Pty" chart. Shared with get_overhead_variable_cost_breakdown
+# so the chart total and its breakdown modal can never drift apart.
+OVERHEAD_VARIABLE_ACCOUNTS_PTY = (
+    '5120 - Training',
+    '5122 - Bank Charges as Cost of Sales',
+    '5123 - Exchange Gain/Loss as Cost of Sales',
+    '5207 - Marketing',
+    '5208-01 - Accounting Fees - MST',
+    '5211 - Bank Charges as an Expense',
+    '5217 - Communication',
+    '5219 - Exchange Gain/Loss',
+    '5220 - Gain/Loss on Asset Disposal',
+    '5222 - Computer Expenses',
+    '5223 - Consulting fees',
+    '5241 - Overs and unders',
+    '5242 - Printing & Stationary',
+    '5262 - Travel as an Expense International'
+)
+
+
 @frappe.whitelist(allow_guest=True)
 def get_overhead_cost_pty(start_date, end_date):
     ranges = get_month_ranges(start_date, end_date)
@@ -2388,43 +2428,12 @@ def get_overhead_cost_pty(start_date, end_date):
         overhead_fixed = 0
         overhead_variable = 0
 
-        fixed_overhead_accounts = (
-            '5102 - Foreign Exchange Differencee on Salaries', 
-            '5104 - Sub-Contrator', 
-            '5112 - Domain Registration', 
-            '5115 - Hosting as Cost of Sales', 
-            '5117 - Salaries & Wages Non-Admin Staff', 
-            '5118 - Insurance as Cost of Sales', 
-            '5208 - Accounting Fees', 
-            '5232 - Insurance as an Expense', 
-            '5245 - Rent Paid', 
-            '5247 - Salaries & Wages Admin Staff', 
-            '5250 - Directors remuneration'
-        )
-
-        overhead_variable_accounts = (
-            '5120 - Training', 
-            '5122 - Bank Charges as Cost of Sales', 
-            '5123 - Exchange Gain/Loss as Cost of Sales', 
-            '5207 - Marketing', 
-            '5208-01 - Accounting Fees - MST', 
-            '5211 - Bank Charges as an Expense', 
-            '5217 - Communication', 
-            '5219 - Exchange Gain/Loss', 
-            '5220 - Gain/Loss on Asset Disposal', 
-            '5222 - Computer Expenses', 
-            '5223 - Consulting fees', 
-            '5241 - Overs and unders', 
-            '5242 - Printing & Stationary', 
-            '5262 - Travel as an Expense International'
-        )
-        
         for expense_row in expense:
             print(expense_row)
             account = expense_row.get("account_name")
-            if account in fixed_overhead_accounts:
+            if account in OVERHEAD_FIXED_ACCOUNTS_PTY:
                 overhead_fixed += expense_row["total"]
-            elif account in overhead_variable_accounts:
+            elif account in OVERHEAD_VARIABLE_ACCOUNTS_PTY:
                 overhead_variable += expense_row["total"]
 
         total_revenue =  get_profit(
@@ -2505,6 +2514,260 @@ def get_overhead_cost_pty(start_date, end_date):
 
     return data
 
+
+def _parse_month_label(month):
+    """Turn a chart month label (e.g. 'November-2026', as produced by
+    get_month_label) back into the first/last calendar day of that month.
+
+    :param month: Month label as shown on a chart, e.g. 'November-2026'.
+    :type month: str
+
+    :returns: (start_date, end_date) as 'YYYY-MM-DD' strings, or (None, None)
+        if ``month`` doesn't parse.
+    :rtype: (str, str)
+    """
+    try:
+        month_start = datetime.strptime(month, "%B-%Y")
+    except (ValueError, TypeError):
+        return None, None
+
+    start_date = month_start.replace(day=1)
+    last_day = calendar.monthrange(start_date.year, start_date.month)[1]
+    end_date = start_date.replace(day=last_day)
+    return start_date.strftime('%Y-%m-%d'), end_date.strftime('%Y-%m-%d')
+
+
+def _build_gl_account_breakdown(gl_entries, flip_sign=False, rate=1):
+    """Group raw GL Entry rows into per-account rows with subtotals and a
+    grand total, for the Overhead Cost Pty/Lda breakdown dialogs.
+
+    :param gl_entries: Rows with account_label, voucher_type, voucher_no,
+        posting_date, debit, credit (e.g. from frappe.db.sql(as_dict=1)).
+    :type gl_entries: list
+
+    :param flip_sign: If True, net is credit - debit (for Income/Credit
+        natured accounts) instead of the usual debit - credit.
+    :type flip_sign: bool
+
+    :param rate: Multiplier applied to debit/credit before computing net,
+        e.g. the EUR-to-ZAR rate for Kartoza Unipessoal Lda, whose GL
+        Entries are posted in EUR but shown on the chart in Rand.
+    :type rate: float
+
+    :returns: Dict with `accounts` (list of {account, rows, subtotal}) and
+        `total`.
+    :rtype: dict
+    """
+    accounts = {}
+    total = 0
+
+    for entry in gl_entries:
+        debit = entry["debit"] * rate
+        credit = entry["credit"] * rate
+        net = (credit - debit) if flip_sign else (debit - credit)
+        total += net
+
+        account_group = accounts.setdefault(entry["account_label"], {"rows": [], "subtotal": 0})
+        account_group["rows"].append({
+            "voucher_type": entry["voucher_type"],
+            "voucher_no": entry["voucher_no"],
+            "posting_date": str(entry["posting_date"]),
+            "debit": f"{debit:.0f}",
+            "credit": f"{credit:.0f}",
+            "net": f"{net:.0f}",
+        })
+        account_group["subtotal"] += net
+
+    return {
+        "accounts": [
+            {
+                "account": account_name,
+                "rows": group["rows"],
+                "subtotal": f"{group['subtotal']:.0f}",
+            }
+            for account_name, group in accounts.items()
+        ],
+        "total": f"{total:.0f}",
+    }
+
+
+def _get_gl_breakdown_for_accounts(company, start_date, end_date, account_labels):
+    """GL Entries for a fixed list of accounts (identified by their P&L
+    "<number> - <name>" label), for the Overhead Fixed/Variable Cost
+    breakdown dialogs.
+
+    `account_labels` matches the "<number> - <name>" labels that erpnext's
+    P&L report (get_data, used by get_overhead_cost_pty) builds from
+    account_number/account_name; GL Entry.account is the raw Account
+    doctype name (which also carries a company suffix, e.g.
+    "5219 - Exchange Gain/Loss - K"), so the two have to be reconciled via
+    account_number/account_name rather than compared directly.
+    """
+    return frappe.db.sql("""
+        SELECT
+            CONCAT(acc.account_number, ' - ', acc.account_name) as account_label,
+            ge.voucher_type,
+            ge.voucher_no,
+            ge.posting_date,
+            ge.debit,
+            ge.credit
+        FROM `tabGL Entry` ge
+        JOIN `tabAccount` acc ON acc.name = ge.account
+        WHERE ge.company = %(company)s
+        AND ge.is_cancelled = 0
+        AND ge.posting_date BETWEEN %(start_date)s AND %(end_date)s
+        AND CONCAT(acc.account_number, ' - ', acc.account_name) IN %(accounts)s
+        ORDER BY account_label, ge.posting_date
+    """, {
+        "company": company,
+        "start_date": start_date,
+        "end_date": end_date,
+        "accounts": account_labels,
+    }, as_dict=1)
+
+
+@frappe.whitelist(allow_guest=True)
+def get_overhead_fixed_cost_breakdown(month):
+    """Return the GL Entries behind the "Overhead Fixed Cost" series of
+    the "Overhead Cost Pty" chart for one month.
+
+    Re-derives the same account net movement used to build that chart (see
+    get_overhead_cost_pty), but returns the individual GL Entries per
+    account instead of a single summed total.
+
+    :param month: Month label as shown on the chart, e.g. 'November-2026'.
+    :type month: str
+
+    :returns: Dict with `accounts` (list of {account, rows, subtotal}) and
+        `total`, matching the chart's value for that month.
+    :rtype: dict
+    """
+    start_date, end_date = _parse_month_label(month)
+    if not start_date:
+        return {"accounts": [], "total": "0"}
+
+    gl_entries = _get_gl_breakdown_for_accounts(
+        "Kartoza (Pty) Ltd", start_date, end_date, OVERHEAD_FIXED_ACCOUNTS_PTY)
+    return _build_gl_account_breakdown(gl_entries)
+
+
+@frappe.whitelist(allow_guest=True)
+def get_overhead_variable_cost_breakdown(month):
+    """Return the GL Entries behind the "Overhead Variable Cost" series of
+    the "Overhead Cost Pty" chart for one month.
+
+    Re-derives the same account net movement used to build that chart (see
+    get_overhead_cost_pty), but returns the individual GL Entries per
+    account instead of a single summed total.
+
+    :param month: Month label as shown on the chart, e.g. 'November-2026'.
+    :type month: str
+
+    :returns: Dict with `accounts` (list of {account, rows, subtotal}) and
+        `total`, matching the chart's value for that month.
+    :rtype: dict
+    """
+    start_date, end_date = _parse_month_label(month)
+    if not start_date:
+        return {"accounts": [], "total": "0"}
+
+    gl_entries = _get_gl_breakdown_for_accounts(
+        "Kartoza (Pty) Ltd", start_date, end_date, OVERHEAD_VARIABLE_ACCOUNTS_PTY)
+    return _build_gl_account_breakdown(gl_entries)
+
+
+@frappe.whitelist(allow_guest=True)
+def get_total_revenue_breakdown(month):
+    """Return the GL Entries behind the "Total Revenue" series of the
+    "Overhead Cost Pty" chart for one month.
+
+    Re-derives the same figure as get_profit() in get_overhead_cost_pty
+    (the net movement of all Income accounts, excluding Period Closing
+    Voucher entries to match ignore_closing_entries=True there), but
+    returns the individual GL Entries per account instead of a single
+    summed total.
+
+    :param month: Month label as shown on the chart, e.g. 'November-2026'.
+    :type month: str
+
+    :returns: Dict with `accounts` (list of {account, rows, subtotal}) and
+        `total`, matching the chart's value for that month.
+    :rtype: dict
+    """
+    start_date, end_date = _parse_month_label(month)
+    if not start_date:
+        return {"accounts": [], "total": "0"}
+
+    gl_entries = frappe.db.sql("""
+        SELECT
+            CONCAT(acc.account_number, ' - ', acc.account_name) as account_label,
+            ge.voucher_type,
+            ge.voucher_no,
+            ge.posting_date,
+            ge.debit,
+            ge.credit
+        FROM `tabGL Entry` ge
+        JOIN `tabAccount` acc ON acc.name = ge.account
+        WHERE ge.company = 'Kartoza (Pty) Ltd'
+        AND ge.is_cancelled = 0
+        AND ge.voucher_type != 'Period Closing Voucher'
+        AND acc.root_type = 'Income'
+        AND ge.posting_date BETWEEN %(start_date)s AND %(end_date)s
+        ORDER BY account_label, ge.posting_date
+    """, {
+        "start_date": start_date,
+        "end_date": end_date,
+    }, as_dict=1)
+
+    return _build_gl_account_breakdown(gl_entries, flip_sign=True)
+
+
+# Flat Rand amount added on top of the GL-derived fixed overhead cost for
+# Kartoza Unipessoal Lda, in get_overhead_cost_lda. Represents a director's
+# fixed salary that is not recorded in this company's books.
+OVERHEAD_FIXED_COST_ADJUSTMENT_LDA = 260000
+
+# Account names (matches `tabAccount`.account_name, company suffix excluded)
+# whose net movement makes up the "Overhead Fixed Cost" series of the
+# "Overhead Cost Lda" chart (before OVERHEAD_FIXED_COST_ADJUSTMENT_LDA is
+# added). Shared with get_overhead_fixed_cost_breakdown_lda so the chart
+# total and its breakdown modal can never drift apart.
+OVERHEAD_FIXED_ACCOUNTS_LDA = (
+    '5102 - Foreign Exchange Differencee on Salaries',
+    '5104 - Sub-Contrator',
+    '5112 - Domain Registration',
+    '5115 - Hosting',
+    '5125 - Salaries & Wages Non-Admin Staff',
+    '5117 - Insurance as Cost of Sales',
+    '5207 - Accounting Fees',
+    '5231 - Insurance as Expense',
+    '5241 - Rent Paid',
+    '5258 - Salaries & Wages Admin Staff',
+    '5243 - Directors remuneration'
+)
+
+# Account names (matches `tabAccount`.account_name, company suffix excluded)
+# whose net movement makes up the "Overhead Variable Cost" series of the
+# "Overhead Cost Lda" chart. Shared with
+# get_overhead_variable_cost_breakdown_lda so the chart total and its
+# breakdown modal can never drift apart.
+OVERHEAD_VARIABLE_ACCOUNTS_LDA = (
+    '5119 - Training',
+    '5121 - Bank Charges as Cost of Sales',
+    '5122 - Exchange Gain/Loss as Cost of Sales',
+    '5206 - Marketing',
+    '5210 - Bank Charges as an Expense',
+    '5216 - Communication',
+    '5218 - Exchange Gain/Loss',
+    '5219 - Gain/Loss on Asset Disposal',
+    '5221 - Computer Expenses',
+    '5222 - Consulting fees',
+    '5238 - Overs and unders',
+    '5239 - Printing & Stationary',
+    '5252 - Travel as an Expense International'
+)
+
+
 @frappe.whitelist(allow_guest=True)
 def get_overhead_cost_lda(start_date, end_date):
     ranges = get_month_ranges(start_date, end_date)
@@ -2566,16 +2829,12 @@ def get_overhead_cost_lda(start_date, end_date):
         overhead_fixed = 0
         overhead_variable = 0
 
-        fixed_overhead_accounts = ('5102 - Foreign Exchange Differencee on Salaries', '5104 - Sub-Contrator', '5112 - Domain Registration', '5115 - Hosting', '5125 - Salaries & Wages Non-Admin Staff', '5117 - Insurance as Cost of Sales', '5207 - Accounting Fees', '5231 - Insurance as Expense', '5241 - Rent Paid', '5258 - Salaries & Wages Admin Staff', '5243 - Directors remuneration')
-
-        overhead_variable_accounts = ('5119 - Training', '5121 - Bank Charges as Cost of Sales', '5122 - Exchange Gain/Loss as Cost of Sales', '5206 - Marketing', '5210 - Bank Charges as an Expense', '5216 - Communication', '5218 - Exchange Gain/Loss', '5219 - Gain/Loss on Asset Disposal', '5221 - Computer Expenses', '5222 - Consulting fees', '5238 - Overs and unders', '5239 - Printing & Stationary', '5252 - Travel as an Expense International')
-        
         for expense_row in expense:
             print(expense_row)
             account = expense_row.get("account_name")
-            if account in fixed_overhead_accounts:
+            if account in OVERHEAD_FIXED_ACCOUNTS_LDA:
                 overhead_fixed += expense_row["total"]
-            elif account in overhead_variable_accounts:
+            elif account in OVERHEAD_VARIABLE_ACCOUNTS_LDA:
                 overhead_variable += expense_row["total"]
 
         total_revenue =  get_profit(
@@ -2587,7 +2846,7 @@ def get_overhead_cost_lda(start_date, end_date):
         total_revenue = total_revenue * zar_eur_rate
 
         overhead_variable_cost = overhead_variable * zar_eur_rate
-        overhead_fixed_cost = (overhead_fixed * zar_eur_rate) + 260000
+        overhead_fixed_cost = (overhead_fixed * zar_eur_rate) + OVERHEAD_FIXED_COST_ADJUSTMENT_LDA
         overhead_cost = overhead_fixed_cost + overhead_variable_cost
         overhead_percantage = (overhead_cost / total_revenue) * 100 if total_revenue else 0.0
 
@@ -2659,6 +2918,119 @@ def get_overhead_cost_lda(start_date, end_date):
     }
 
     return data
+
+
+@frappe.whitelist(allow_guest=True)
+def get_overhead_fixed_cost_breakdown_lda(month):
+    """Return the GL Entries behind the "Overhead Fixed Cost" series of
+    the "Overhead Cost Lda" chart for one month.
+
+    Re-derives the same account net movement used to build that chart (see
+    get_overhead_cost_lda), but returns the individual GL Entries per
+    account instead of a single summed total. Also includes
+    OVERHEAD_FIXED_COST_ADJUSTMENT_LDA as its own line, since that flat
+    amount is added on top of the GL-derived total and isn't backed by any
+    GL Entry.
+
+    :param month: Month label as shown on the chart, e.g. 'November-2026'.
+    :type month: str
+
+    :returns: Dict with `accounts` (list of {account, rows, subtotal}) and
+        `total`, matching the chart's value for that month.
+    :rtype: dict
+    """
+    start_date, end_date = _parse_month_label(month)
+    if not start_date:
+        return {"accounts": [], "total": "0"}
+
+    zar_eur_rate = get_rates(None, "EUR")
+    gl_entries = _get_gl_breakdown_for_accounts(
+        "Kartoza Unipessoal Lda", start_date, end_date, OVERHEAD_FIXED_ACCOUNTS_LDA)
+    breakdown = _build_gl_account_breakdown(gl_entries, rate=zar_eur_rate)
+
+    breakdown["accounts"].append({
+        "account": "Fixed salary adjustment (not recorded in GL)",
+        "rows": [],
+        "subtotal": f"{OVERHEAD_FIXED_COST_ADJUSTMENT_LDA:.0f}",
+    })
+    breakdown["total"] = f"{float(breakdown['total']) + OVERHEAD_FIXED_COST_ADJUSTMENT_LDA:.0f}"
+
+    return breakdown
+
+
+@frappe.whitelist(allow_guest=True)
+def get_overhead_variable_cost_breakdown_lda(month):
+    """Return the GL Entries behind the "Overhead Variable Cost" series of
+    the "Overhead Cost Lda" chart for one month.
+
+    Re-derives the same account net movement used to build that chart (see
+    get_overhead_cost_lda), but returns the individual GL Entries per
+    account instead of a single summed total.
+
+    :param month: Month label as shown on the chart, e.g. 'November-2026'.
+    :type month: str
+
+    :returns: Dict with `accounts` (list of {account, rows, subtotal}) and
+        `total`, matching the chart's value for that month.
+    :rtype: dict
+    """
+    start_date, end_date = _parse_month_label(month)
+    if not start_date:
+        return {"accounts": [], "total": "0"}
+
+    zar_eur_rate = get_rates(None, "EUR")
+    gl_entries = _get_gl_breakdown_for_accounts(
+        "Kartoza Unipessoal Lda", start_date, end_date, OVERHEAD_VARIABLE_ACCOUNTS_LDA)
+    return _build_gl_account_breakdown(gl_entries, rate=zar_eur_rate)
+
+
+@frappe.whitelist(allow_guest=True)
+def get_total_revenue_breakdown_lda(month):
+    """Return the GL Entries behind the "Total Revenue" series of the
+    "Overhead Cost Lda" chart for one month.
+
+    Re-derives the same figure as get_profit() in get_overhead_cost_lda
+    (the net movement of all Income accounts, excluding Period Closing
+    Voucher entries to match ignore_closing_entries=True there), but
+    returns the individual GL Entries per account instead of a single
+    summed total.
+
+    :param month: Month label as shown on the chart, e.g. 'November-2026'.
+    :type month: str
+
+    :returns: Dict with `accounts` (list of {account, rows, subtotal}) and
+        `total`, matching the chart's value for that month.
+    :rtype: dict
+    """
+    start_date, end_date = _parse_month_label(month)
+    if not start_date:
+        return {"accounts": [], "total": "0"}
+
+    zar_eur_rate = get_rates(None, "EUR")
+
+    gl_entries = frappe.db.sql("""
+        SELECT
+            CONCAT(acc.account_number, ' - ', acc.account_name) as account_label,
+            ge.voucher_type,
+            ge.voucher_no,
+            ge.posting_date,
+            ge.debit,
+            ge.credit
+        FROM `tabGL Entry` ge
+        JOIN `tabAccount` acc ON acc.name = ge.account
+        WHERE ge.company = 'Kartoza Unipessoal Lda'
+        AND ge.is_cancelled = 0
+        AND ge.voucher_type != 'Period Closing Voucher'
+        AND acc.root_type = 'Income'
+        AND ge.posting_date BETWEEN %(start_date)s AND %(end_date)s
+        ORDER BY account_label, ge.posting_date
+    """, {
+        "start_date": start_date,
+        "end_date": end_date,
+    }, as_dict=1)
+
+    return _build_gl_account_breakdown(gl_entries, flip_sign=True, rate=zar_eur_rate)
+
 
 @frappe.whitelist(allow_guest=True)
 def get_project_closed_summary(start_date, end_date):

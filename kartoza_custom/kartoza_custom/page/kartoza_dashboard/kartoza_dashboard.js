@@ -763,6 +763,41 @@ function initChartDataTable(id, enablePagination) {
     });
 }
 
+// Maps each Overhead Cost chart's element_id + dataset name to the CSS
+// class used to make its table cells clickable, and the whitelisted method
+// that returns the GL Entries behind that month's value for that dataset
+// (see showOverheadBreakdownDialog).
+const OVERHEAD_COST_BREAKDOWN_CONFIG = {
+    overhead_cost_pty: {
+        'Overhead Fixed Cost': {
+            cssClass: 'overhead-pty-fixed-cost-cell',
+            method: 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_overhead_fixed_cost_breakdown'
+        },
+        'Overhead Variable Cost': {
+            cssClass: 'overhead-pty-variable-cost-cell',
+            method: 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_overhead_variable_cost_breakdown'
+        },
+        'Total Revenue': {
+            cssClass: 'overhead-pty-total-revenue-cell',
+            method: 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_total_revenue_breakdown'
+        }
+    },
+    overhead_cost_lda: {
+        'Overhead Fixed Cost': {
+            cssClass: 'overhead-lda-fixed-cost-cell',
+            method: 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_overhead_fixed_cost_breakdown_lda'
+        },
+        'Overhead Variable Cost': {
+            cssClass: 'overhead-lda-variable-cost-cell',
+            method: 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_overhead_variable_cost_breakdown_lda'
+        },
+        'Total Revenue': {
+            cssClass: 'overhead-lda-total-revenue-cell',
+            method: 'kartoza_custom.kartoza_custom.kartoza_dashboard.get_total_revenue_breakdown_lda'
+        }
+    }
+};
+
 function renderChartTable(labels, datasets, tableContainerId, isReverse, element_id, showTotal) {
 
     const isPercentDataset = (set) => String(set?.name ?? '').includes('%');
@@ -785,11 +820,15 @@ function renderChartTable(labels, datasets, tableContainerId, isReverse, element
         tableHTML += '</tr></thead><tbody>';
         // Rows for each dataset
         const isIncomeForecastChart = element_id === 'income_forecast_month';
+        const overheadBreakdownDatasets = OVERHEAD_COST_BREAKDOWN_CONFIG[element_id] || null;
         datasets.forEach(set => {
             tableHTML += `<tr><td>${set.name}</td>`;
+            const overheadCellConfig = overheadBreakdownDatasets ? overheadBreakdownDatasets[set.name] : null;
             set.values.forEach((value, labelIdx) => {
                 if (isIncomeForecastChart && Number(value) !== 0) {
                     tableHTML += `<td class="income-forecast-cell" style="cursor:pointer;text-decoration:underline;color:#2490ef;" data-dataset="${escapeHtmlAttr(set.name)}" data-month="${escapeHtmlAttr(labels[labelIdx])}" title="Click to view breakdown">${formatWithUnit(value, set.unit)}</td>`;
+                } else if (overheadCellConfig && Number(value) !== 0) {
+                    tableHTML += `<td class="${overheadCellConfig.cssClass}" style="cursor:pointer;text-decoration:underline;color:#2490ef;" data-dataset="${escapeHtmlAttr(set.name)}" data-month="${escapeHtmlAttr(labels[labelIdx])}" title="Click to view breakdown">${formatWithUnit(value, set.unit)}</td>`;
                 } else {
                     tableHTML += `<td>${formatWithUnit(value, set.unit)}</td>`;
                 }
@@ -886,6 +925,15 @@ function renderChartTable(labels, datasets, tableContainerId, isReverse, element
         container.querySelectorAll('.income-forecast-cell').forEach(cell => {
             cell.addEventListener('click', function() {
                 showIncomeForecastDialog(this.getAttribute('data-dataset'), this.getAttribute('data-month'));
+            });
+        });
+        Object.values(OVERHEAD_COST_BREAKDOWN_CONFIG).forEach(datasetConfigs => {
+            Object.entries(datasetConfigs).forEach(([datasetName, cfg]) => {
+                container.querySelectorAll(`.${cfg.cssClass}`).forEach(cell => {
+                    cell.addEventListener('click', function() {
+                        showOverheadBreakdownDialog(datasetName, cfg.method, this.getAttribute('data-month'));
+                    });
+                });
             });
         });
     }
@@ -1222,6 +1270,113 @@ function renderIncomeForecastDialog(dataset, month, doctype, description, rows) 
             {
                 fieldtype: 'HTML',
                 fieldname: 'income_forecast_html',
+                options: bodyHtml
+            }
+        ]
+    });
+    dialog.show();
+}
+
+// Maps a GL Entry voucher_type to the doctype route used to link voucher_no
+// in the Overhead Cost Pty/Lda breakdown dialogs.
+const GL_VOUCHER_TYPE_ROUTES = {
+    'Journal Entry': 'journal-entry',
+    'Payment Entry': 'payment-entry',
+    'Purchase Invoice': 'purchase-invoice',
+    'Sales Invoice': 'sales-invoice',
+    'Expense Claim': 'expense-claim',
+    'Purchase Receipt': 'purchase-receipt',
+    'Asset': 'asset'
+};
+
+// Fetch and show the GL Entries behind a cell on an Overhead Cost chart
+function showOverheadBreakdownDialog(datasetName, method, month) {
+    if (!method || !month) return;
+
+    frappe.dom.freeze(`Loading ${datasetName.toLowerCase()} breakdown...`);
+
+    frappe.call({
+        method,
+        args: { month },
+        type: 'GET',
+        callback: function(r) {
+            const message = r.message || {};
+            renderOverheadBreakdownDialog(datasetName, month, message.accounts || [], message.total || '0');
+        },
+        error: function() {
+            frappe.msgprint(`Error occurred while fetching ${datasetName.toLowerCase()} breakdown.`);
+        },
+        always: function() {
+            frappe.dom.unfreeze();
+        }
+    });
+}
+
+function renderOverheadBreakdownDialog(datasetName, month, accounts, total) {
+    let bodyHtml = `<p style="color:var(--text-muted);margin-bottom:14px;">GL Entries posted to the accounts that make up ${escapeHtml(datasetName)} in ${escapeHtml(month)}, grouped by account. Each account's net is ${datasetName === 'Total Revenue' ? 'credit minus debit' : 'debit minus credit'} for the month.</p>`;
+
+    if (!accounts.length) {
+        bodyHtml += '<p>No GL Entries found for this amount.</p>';
+    } else {
+        bodyHtml += `
+            <table class="table table-bordered" style="width:100%;">
+                <thead>
+                    <tr>
+                        <th>Account</th>
+                        <th>Voucher</th>
+                        <th>Posting Date</th>
+                        <th>Debit</th>
+                        <th>Credit</th>
+                        <th>Net</th>
+                    </tr>
+                </thead>
+                <tbody>`;
+
+        accounts.forEach(account => {
+            bodyHtml += `
+                    <tr style="background:var(--subtle-fg);">
+                        <td colspan="6"><strong>${escapeHtml(account.account)}</strong></td>
+                    </tr>`;
+
+            account.rows.forEach(row => {
+                const route = GL_VOUCHER_TYPE_ROUTES[row.voucher_type] || '';
+                const link = route
+                    ? `<a href="/app/${route}/${encodeURIComponent(row.voucher_no)}" target="_blank">${escapeHtml(row.voucher_no)}</a>`
+                    : escapeHtml(row.voucher_no);
+                bodyHtml += `
+                    <tr>
+                        <td></td>
+                        <td>${escapeHtml(row.voucher_type)}: ${link}</td>
+                        <td>${escapeHtml(row.posting_date)}</td>
+                        <td>${formatWithUnit(row.debit, 'rand')}</td>
+                        <td>${formatWithUnit(row.credit, 'rand')}</td>
+                        <td>${formatWithUnit(row.net, 'rand')}</td>
+                    </tr>`;
+            });
+
+            bodyHtml += `
+                    <tr style="font-weight:bold;">
+                        <td colspan="5">Subtotal - ${escapeHtml(account.account)}</td>
+                        <td>${formatWithUnit(account.subtotal, 'rand')}</td>
+                    </tr>`;
+        });
+
+        bodyHtml += `
+                    <tr style="font-weight:bold;background:var(--subtle-fg);">
+                        <td colspan="5">Total</td>
+                        <td>${formatWithUnit(total, 'rand')}</td>
+                    </tr>
+                </tbody>
+            </table>`;
+    }
+
+    const dialog = new frappe.ui.Dialog({
+        title: `${escapeHtml(datasetName)} - ${escapeHtml(month)}`,
+        size: 'extra-large',
+        fields: [
+            {
+                fieldtype: 'HTML',
+                fieldname: 'overhead_breakdown_html',
                 options: bodyHtml
             }
         ]
